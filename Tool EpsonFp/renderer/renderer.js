@@ -15,15 +15,23 @@ function render() {
     const tr = document.createElement("tr");
     tr.innerHTML =
       `<td>${it.quantity}</td>` +
-      `<td>${it.description}</td>` +
+      `<td class="d"></td>` +
       `<td class="num">${eur(it.unitPrice)}</td>` +
       `<td class="num">${eur(it.quantity * it.unitPrice)}</td>` +
       `<td><span class="x" data-i="${i}">✕</span></td>`;
+    tr.querySelector(".d").textContent = it.description;
     rows.appendChild(tr);
   });
   $("empty").style.display = cart.length ? "none" : "block";
   const total = cart.reduce((s, it) => s + it.quantity * it.unitPrice, 0);
   $("total").textContent = eur(total);
+}
+
+// Senza risposta non sappiamo se la stampante ha eseguito il comando.
+function errText(res) {
+  if (res.code === "NETWORK_ERROR")
+    return "⚠️ Nessuna risposta dalla stampante: esito sconosciuto. Controlla se il documento è uscito PRIMA di riprovare.";
+  return `❌ Errore: ${res.code || "sconosciuto"} — stato: ${res.status || "n/d"}`;
 }
 
 function showMsg(text, ok) {
@@ -81,7 +89,7 @@ $("print").addEventListener("click", async () => {
       cart = [];
       render();
     } else {
-      showMsg(`❌ Errore: ${res.code || "sconosciuto"} — stato: ${res.status || "n/d"}`, false);
+      showMsg(errText(res), false);
       console.error("Risposta stampante:", res.raw);
     }
   } catch (err) {
@@ -97,7 +105,7 @@ $("zreport").addEventListener("click", async () => {
   showMsg("Chiusura Z in corso…", true);
   try {
     const res = await window.cassa.dailyClose();
-    showMsg(res.success ? "✅ Chiusura Z eseguita." : "❌ Errore chiusura: " + (res.code || "?"), res.success);
+    showMsg(res.success ? "✅ Chiusura Z eseguita." : errText(res), res.success);
   } catch (err) {
     showMsg("❌ " + err, false);
   } finally {
@@ -111,7 +119,7 @@ async function loadCfg() {
   $("ip").value = cfg.ip || "";
   $("operator").value = cfg.operator || "1";
   $("timeout").value = cfg.timeoutMs || 10000;
-  $("https").value = String(!!cfg.https);
+  $("https").value = String(!!cfg.https && window.cassa.platform !== "android");
   $("devid").value = cfg.devid || "local_printer";
   $("connTxt").textContent = cfg.ip || "non configurata";
   $("dot").style.background = cfg.ip ? "var(--ok)" : "var(--muted)";
@@ -132,6 +140,12 @@ $("saveCfg").addEventListener("click", async () => {
 
 loadCfg();
 render();
+
+// Su Android i certificati autofirmati della stampante vengono rifiutati: solo HTTP.
+if (window.cassa.platform === "android") {
+  $("https").value = "false";
+  $("https").disabled = true;
+}
 
 // ===================== SCHEDE =====================
 document.querySelectorAll(".tab").forEach((t) => {

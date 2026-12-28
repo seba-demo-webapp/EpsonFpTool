@@ -70,36 +70,11 @@ ipcMain.handle("printer:dailyClose", async () => {
 // Genera l'XML (senza inviarlo): serve a popolare il riquadro modificabile.
 ipcMain.handle("cfg:flags", () => cfgClient.FLAGS);
 
-ipcMain.handle("cfg:build", (_e, { kind, payload }) => {
-  switch (kind) {
-    case "header":        return cfgClient.buildHeaderXml(payload.lines, payload.commit !== false);
-    case "header:read":   return cfgClient.buildReadHeaderXml(payload.number);
-    case "department":    return cfgClient.buildDepartmentXml(payload);
-    case "department:read": return cfgClient.buildReadDepartmentXml(payload.number);
-    case "vat":           return cfgClient.buildVatXml(payload);
-    case "vat:read":      return cfgClient.buildReadVatXml(payload.group);
-    case "card":          return cfgClient.buildCreditCardXml(payload.index, payload.description);
-    case "ticket":        return cfgClient.buildTicketXml(payload.index, payload.description, payload.value);
-    case "cash":          return cfgClient.buildCashXml(payload.index, payload.description);
-    case "payments:read": return cfgClient.buildReadPaymentsXml(payload.subkind, payload.index);
-    case "operator":      return cfgClient.buildOperatorXml(payload);
-    case "operator:read": return cfgClient.buildReadOperatorXml(payload.number);
-    case "datetime":      return cfgClient.buildDateTimeXml(payload);
-    case "datetime:read": return cfgClient.buildReadDateTimeXml();
-    case "flag":          return cfgClient.buildFlagXml(payload.number, payload.value);
-    case "flag:read":     return cfgClient.buildReadFlagXml(payload.number);
-    default: throw new Error("kind sconosciuto: " + kind);
-  }
-});
+ipcMain.handle("cfg:build", (_e, { kind, payload }) => cfgClient.buildConfig(kind, payload));
 
 // Invia un XML grezzo (quello mostrato/eventualmente modificato nel riquadro).
 ipcMain.handle("cfg:send", async (_e, xml) => {
   const cfg = loadConfig();
   const res = await fpmate.sendToPrinter(cfg, xml);
-  // Se è una lettura, decodifica responseData in una stringa leggibile.
-  if (res.responseData) {
-    const cmd = res.responseCommand || (xml.match(/command="(\d+)"/) || [])[1];
-    res.decoded = cfgClient.decodeResponse(cmd, res.responseData);
-  }
-  return res;
+  return cfgClient.withDecoded(res, xml);
 });

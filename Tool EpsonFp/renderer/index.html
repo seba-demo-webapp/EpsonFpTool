@@ -20,7 +20,8 @@
   .conn{margin-left:auto;display:flex;align-items:center;gap:8px;font-size:12px;
         background:#0b1220;padding:6px 12px;border-radius:20px;border:1px solid var(--line)}
   .wrap{display:grid;grid-template-columns:1.3fr 1fr;gap:16px;padding:16px;max-width:1200px;margin:0 auto}
-  @media(max-width:880px){.wrap{grid-template-columns:1fr}}
+  #view-config{grid-template-columns:1fr 1fr}
+  @media(max-width:880px){.wrap,#view-config{grid-template-columns:1fr}}
   .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:16px}
   .card h2{font-size:13px;margin:0 0 12px;color:var(--accent);text-transform:uppercase;letter-spacing:.5px}
   label{display:block;font-size:12px;color:var(--muted);margin:8px 0 3px}
@@ -140,7 +141,7 @@
 </div>
 
 <!-- ===================== VISTA CONFIGURAZIONE ===================== -->
-<div class="wrap hidden" id="view-config" style="grid-template-columns:1fr 1fr">
+<div class="wrap hidden" id="view-config">
   <!-- Colonna sinistra: i form -->
   <div>
     <div class="warn">
