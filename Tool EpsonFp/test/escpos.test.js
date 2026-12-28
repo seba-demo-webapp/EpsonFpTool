@@ -24,14 +24,14 @@ test("formato leggibile -> byte", () => {
 
 test("comanda: righe entro la larghezza, niente prezzi", () => {
   const src = esc.buildOrder({ name: "Cucina", columns: 42 }, {
-    ref: "TAVOLO 1", note: "senza cipolla", time: "ora",
+    ref: "TAVOLO 1", note: "senza cipolla", time: "ora", layout: { size: "big" },
     items: [{ quantity: 2, description: "PIZZA CON UN NOME MOLTO MOLTO LUNGO", unitPrice: 7.77 }],
   });
   assert.match(src, /"2 x PIZZA CON UN NOME"/);
   assert.match(src, /NOTE: senza cipolla/);
   assert.doesNotMatch(src, /7[.,]77/);
-  const big = src.split("GS !  larghezza x2, altezza x2").pop().split("GS !")[0];
-  for (const m of big.matchAll(/"([^"]*)"/g)) assert.ok(m[1].length <= 21, m[1]);
+  for (const r of esc.preview(src).filter((x) => x.spans))
+    assert.ok(r.spans.reduce((n, x) => n + x.text.length * x.w, 0) <= 42, JSON.stringify(r));
 });
 
 test("invio confermato", async () => {

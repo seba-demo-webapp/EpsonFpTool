@@ -482,7 +482,7 @@ const DEFAULT_PRINTERS = [{ name: "Cucina", ip: "", port: 9100, departments: "",
 const printers = () => config.printers || DEFAULT_PRINTERS;
 const PRINTER_FIELDS = [["name", "Nome"], ["ip", "Indirizzo IP"], ["port", "Porta"], ["departments", "Reparti (vuoto = tutti)"], ["columns", "Colonne"]];
 const ESC_KINDS = {
-  order: "Comanda dallo scontrino", test: "Prova stampa", styles: "Stili di testo", chars: "Accenti ed euro",
+  menu: "Comanda composta qui", order: "Comanda dallo scontrino", test: "Prova stampa", styles: "Stili di testo", chars: "Accenti ed euro",
   codes: "Codice a barre e QR", columns: "Righello colonne", drawer: "Apri cassetto",
   cuts: "Tagli: confronto (4 scontrini)",
   cut0: "Taglio: GS V 0 totale", cut1: "Taglio: GS V 1 parziale", cut1raw: "Taglio: GS V 1 senza avanzamento",
@@ -491,7 +491,7 @@ const ESC_KINDS = {
   cut104: "Taglio: GS V 104 e riavvolge", cutm: "Taglio: ESC m obsoleto", cuti: "Taglio: ESC i obsoleto",
 };
 const EPOS_KINDS = {
-  order: "Comanda dallo scontrino", test: "Prova stampa", styles: "Stili di testo", chars: "Accenti ed euro",
+  menu: "Comanda composta qui", order: "Comanda dallo scontrino", test: "Prova stampa", styles: "Stili di testo", chars: "Accenti ed euro",
   codes: "Codice a barre e QR", columns: "Righello colonne", drawer: "Apri cassetto",
   cuts: "Tagli: confronto (2 scontrini)", cutfeed: "Taglio: feed (avanza e taglia)",
   cutnofeed: "Taglio: no_feed senza avanzamento", cutreserve: "Taglio: reserve (prenotato)",
@@ -501,12 +501,12 @@ const isEpos = () => $("escProto").value === "epos";
 const isXml = (source) => /^\s*</.test(source);
 const templates = () => config.templates || {};
 
-function renderKinds(selected = "order") {
+function renderKinds(selected = "menu") {
   $("escKind").innerHTML = "";
   Object.entries(isEpos() ? EPOS_KINDS : ESC_KINDS).forEach(([k, name]) => $("escKind").add(new Option(name, k)));
-  Object.keys(templates()).filter((name) => isXml(templates()[name]) === isEpos()).forEach((name) => $("escKind").add(new Option("★ " + name, "tpl:" + name)));
+  Object.keys(templates()).filter((name) => typeof templates()[name] !== "string" || isXml(templates()[name]) === isEpos()).forEach((name) => $("escKind").add(new Option("★ " + name, "tpl:" + name)));
   $("escKind").value = selected;
-  if ($("escKind").selectedIndex < 0) $("escKind").value = "order";
+  if ($("escKind").selectedIndex < 0) $("escKind").value = "menu";
 }
 
 // Comandi inseribili nel punto del cursore.
@@ -565,15 +565,19 @@ function renderProto() {
 renderProto();
 
 // Ogni protocollo conserva il proprio testo.
-const drafts = { escpos: "", epos: "" };
+const drafts = { escpos: { text: "" }, epos: { text: "" } };
 $("escProto").addEventListener("change", () => {
-  drafts[isEpos() ? "escpos" : "epos"] = $("escSrc").value;
-  $("escSrc").value = drafts[$("escProto").value];
+  const composed = isComposed();
+  drafts[isEpos() ? "escpos" : "epos"] = { text: $("escSrc").value, composed };
+  const next = drafts[$("escProto").value];
+  $("escSrc").value = next.text;
+  if (next.composed) { composedSrc = next.text; $("escKind").value = "menu"; }
   renderKinds($("escKind").value);
   renderProto();
   renderPreview();
   $("escMsg").className = "msg";
   $("escResp").textContent = "—";
+  if (next.composed || (composed && !next.text.trim())) composerChanged();
 });
 
 async function renderPreview() {
@@ -602,24 +606,31 @@ async function renderPreview() {
       if (s.underline) el.style.textDecoration = "underline";
       if (s.invert) { el.style.background = "#000"; el.style.color = "#fff"; }
       el.style.fontSize = s.w + "em";
-      if (s.h !== s.w) { el.style.transform = `scaleY(${s.h / s.w})`; el.style.lineHeight = 1.35 * s.h / s.w; }
+      if (s.h !== s.w) { // scala solo in altezza e riserva lo spazio in più (o in meno)
+        el.style.transform = `scaleY(${s.h / s.w})`;
+        el.style.marginBottom = 1.35 * (s.h / s.w - 1) + "em";
+      }
       line.appendChild(el);
     });
     paper.appendChild(line);
   });
 }
 $("escSrc").addEventListener("input", renderPreview);
-$("escPrn").addEventListener("change", renderPreview);
+$("escPrn").addEventListener("change", () => { renderPreview(); if (isComposed()) composerChanged(); });
 
 $("tplSave").addEventListener("click", () => escRun($("tplSave"), escShow, async () => {
+  if ($("escKind").value === "menu" && !$("escSrc").value.trim()) await buildSelected();
   if (!$("escSrc").value.trim()) throw new Error("Non c'è nulla da salvare");
+  const composed = isComposed();
   const name = $("tplName").value.trim();
   if (!name) throw new Error("Scrivi il nome del modello");
   if (templates()[name] !== undefined && !confirm(`Sostituire il modello «${name}»?`)) return;
-  await window.cassa.setConfig({ ...config, templates: { ...templates(), [name]: $("escSrc").value } });
+  await window.cassa.setConfig({ ...config, templates: { ...templates(), [name]: isComposed() ? composerState() : $("escSrc").value } });
+  clearTimeout(composeTimer);
   await loadCfg();
-  renderKinds("tpl:" + name);
-  escShow("✅ Modello salvato.", true);
+  // Una comanda composta resta collegata ai campi e continua ad aggiornarsi.
+  renderKinds(composed ? "menu" : "tpl:" + name);
+  escShow(composed ? "✅ Comanda salvata: vale per entrambi i protocolli." : "✅ Modello salvato con i comandi modificati.", true);
 }));
 
 $("tplDel").addEventListener("click", () => escRun($("tplDel"), escShow, async () => {
@@ -666,6 +677,7 @@ function addPrinterRow(p) {
 
 function renderPrinters() {
   renderKinds();
+  renderDishes();
   $("printers").innerHTML = "";
   $("escPrn").innerHTML = "";
   printers().forEach((p, i) => {
@@ -692,8 +704,98 @@ function itemsFor(p) {
   return deps.length ? cart.filter((it) => deps.includes(it.department)) : cart;
 }
 
+// ---- Compositore della comanda ----
+const SAMPLE_ORDER = `ANTIPASTI:
+1 TAGLIERE SALUMI E FORMAGGI
+2 BRUSCHETTE AL POMODORO
+- SENZA AGLIO
+SEGUE PRIMI
+2 SPAGHETTI ALLE VONGOLE
+1 LASAGNE ALLA BOLOGNESE
+1 RISOTTO AI FUNGHI
+! CELIACO: SENZA GLUTINE
+SEGUE SECONDI
+2 TAGLIATA DI MANZO
+- 1 AL SANGUE, 1 MEDIA
+1 FRITTURA DI CALAMARI
++ MAIONESE A PARTE
+3 PATATE AL FORNO
+SEGUE DOLCI
+2 TIRAMISU
+1 PANNA COTTA AI FRUTTI DI BOSCO`;
+const ORDER_FIELDS = { ref: "ordRef", covers: "ordCovers", waiter: "ordWaiter", number: "ordNumber", text: "ordText", note: "ordNote", size: "ordSize", split: "ordSplit" };
+const composerState = () => Object.fromEntries(Object.entries(ORDER_FIELDS).map(([k, id]) => [k, $(id).value]));
+const setComposer = (o) => Object.entries(ORDER_FIELDS).forEach(([k, id]) => { if (o[k] !== undefined) $(id).value = o[k]; });
+$("ordText").value = SAMPLE_ORDER;
+
+// Ultimo testo generato dal compositore: se è ancora quello, segue le modifiche.
+let composedSrc = null;
+const isComposed = () => composedSrc !== null && $("escSrc").value === composedSrc;
+
+let composeTimer;
+const followsComposer = () => $("escKind").value === "menu" && (!$("escSrc").value.trim() || isComposed());
+function composerChanged() {
+  clearTimeout(composeTimer);
+  composeTimer = setTimeout(async () => {
+    if (!followsComposer()) return; // i comandi modificati a mano non si toccano
+    try {
+      await buildSelected();
+      escShow("✏️ Comanda aggiornata.", true);
+    } catch (err) {
+      escShow("❌ " + errMsg(err), false);
+    }
+  }, 250);
+}
+Object.values(ORDER_FIELDS).forEach((id) => $(id).addEventListener("input", composerChanged));
+
+function setOrderText(text, focus) {
+  $("ordText").value = text;
+  if (focus) {
+    $("ordText").focus();
+    $("ordText").setSelectionRange(text.length, text.length);
+  }
+  $("ordText").scrollTop = $("ordText").scrollHeight;
+  composerChanged();
+}
+const appendLine = (line, focus) => {
+  const old = $("ordText").value.trimEnd();
+  setOrderText(old + (old ? "\n" : "") + line, focus);
+};
+document.querySelectorAll("[data-line]").forEach((b) => b.addEventListener("click", () => appendLine(b.dataset.line, true)));
+
+function renderDishes() {
+  $("ordDishes").innerHTML = "";
+  quickItems().forEach((q) => {
+    const b = document.createElement("button");
+    b.className = "sec";
+    b.textContent = q.description;
+    b.addEventListener("click", () => {
+      // Se è già l'ultima riga aumenta la quantità, altrimenti aggiunge il piatto.
+      const lines = $("ordText").value.trimEnd().split("\n");
+      const m = lines[lines.length - 1].match(/^(\d+) (.*)$/);
+      if (m && m[2] === q.description) {
+        lines[lines.length - 1] = `${Number(m[1]) + 1} ${m[2]}`;
+        setOrderText(lines.join("\n"));
+      } else appendLine("1 " + q.description);
+    });
+    $("ordDishes").appendChild(b);
+  });
+}
+
+$("ordSample").addEventListener("click", () => {
+  if (!$("ordText").value.trim() || $("ordText").value === SAMPLE_ORDER || confirm("Sostituire la comanda con l'esempio?")) setOrderText(SAMPLE_ORDER);
+});
+$("ordClear").addEventListener("click", () => { if (confirm("Svuotare i piatti?")) setOrderText(""); });
+$("ordCart").addEventListener("click", () => {
+  if (!cart.length) return escShow("❌ Lo scontrino in Cassa è vuoto.", false);
+  if (!$("ordText").value.trim() || confirm("Sostituire i piatti con quelli dello scontrino?"))
+    setOrderText(cart.map((it) => `${it.quantity} ${it.description}`).join("\n"));
+});
+
 const orderFor = (items) => ({
   ref: $("ordRef").value.trim(), note: $("ordNote").value.trim(), items,
+  covers: $("ordCovers").value.trim(), waiter: $("ordWaiter").value.trim(), number: $("ordNumber").value.trim(),
+  layout: { size: $("ordSize").value, split: !!$("ordSplit").value },
   time: new Date().toLocaleString("it-IT", { dateStyle: "short", timeStyle: "short" }).replace(",", ""),
 });
 
@@ -715,16 +817,30 @@ const selectedPrinter = () => {
   return p;
 };
 
-$("escBuild").addEventListener("click", () => escRun($("escBuild"), escShow, async () => {
+async function buildSelected() {
   const p = selectedPrinter();
-  const kind = $("escKind").value;
-  if (kind === "order") {
+  let kind = $("escKind").value;
+  clearTimeout(composeTimer);
+  const saved = kind.startsWith("tpl:") && templates()[kind.slice(4)];
+  if (saved && typeof saved !== "string") {
+    setComposer(saved);
+    $("tplName").value = kind.slice(4);
+    kind = $("escKind").value = "menu";
+  }
+  if (kind === "menu") {
+    $("escSrc").value = await window.cassa.kitchenOrder(p, { ...orderFor(), text: $("ordText").value }, $("escProto").value);
+    composedSrc = $("escSrc").value;
+  } else if (kind === "order") {
     const items = itemsFor(p);
     if (!items.length) throw new Error("Nessun articolo per questa stampante: aggiungine in Cassa");
     $("escSrc").value = await window.cassa.kitchenOrder(p, orderFor(items), $("escProto").value);
   } else if (kind.startsWith("tpl:")) $("escSrc").value = templates()[kind.slice(4)];
   else $("escSrc").value = await window.cassa.kitchenExample(kind, p, $("escProto").value);
   await renderPreview();
+}
+
+$("escBuild").addEventListener("click", () => escRun($("escBuild"), escShow, async () => {
+  await buildSelected();
   escShow("✏️ Comandi generati. Modificali se vuoi, poi premi «Invia».", true);
 }));
 

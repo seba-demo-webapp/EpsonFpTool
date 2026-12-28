@@ -25,7 +25,7 @@
   .paper{background:#fff;box-sizing:border-box;max-width:100%;margin:0 auto;color:#000;font:13px/1.35 ui-monospace,Menlo,"Roboto Mono",monospace;padding:12px;border-radius:4px;overflow-x:auto}
   .paper div{white-space:pre-wrap;word-break:break-all;min-height:1.35em}
   .paper .note{color:#555;font-size:11px;border-top:1px dashed #999;margin:4px 0}
-  .paper span{display:inline-block}
+  .paper span{display:inline-block;vertical-align:top;transform-origin:top}
   .printer{border:1px solid var(--line);border-radius:8px;padding:10px;margin-bottom:10px}
   @media(max-width:880px){.wrap,#view-config,#view-kitchen{grid-template-columns:1fr}}
   .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:16px}
@@ -332,10 +332,42 @@
       </div>
     </div>
     <div class="card">
-      <h2>Dati comanda</h2>
+      <h2>Componi comanda</h2>
       <div class="row">
-        <div><label>Tavolo / riferimento</label><input id="ordRef" value="TAVOLO 1" /></div>
-        <div style="flex:2"><label>Note</label><input id="ordNote" placeholder="es. senza cipolla" /></div>
+        <div><label>Tavolo / riferimento</label><input id="ordRef" value="TAVOLO 12" /></div>
+        <div><label>Coperti</label><input id="ordCovers" inputmode="numeric" value="4" /></div>
+      </div>
+      <div class="row">
+        <div><label>Cameriere</label><input id="ordWaiter" value="MARIO" /></div>
+        <div><label>N. comanda</label><input id="ordNumber" value="15" /></div>
+      </div>
+      <label>Piatti e portate</label>
+      <textarea id="ordText" style="min-height:330px;font-size:14px" spellcheck="false"></textarea>
+      <div style="font-size:12px;color:var(--muted);margin:6px 0 10px">
+        <b>2 LASAGNE</b> piatto · <b>-</b> o <b>+</b> variante · <b>!</b> avviso in evidenza · <b>ANTIPASTI:</b> titolo · <b>SEGUE PRIMI</b> nuova portata
+      </div>
+      <div class="quick" id="ordDishes"></div>
+      <div class="quick">
+        <button class="sec" data-line="SEGUE ">+ SEGUE</button>
+        <button class="sec" data-line="- ">+ Variante</button>
+        <button class="sec" data-line="! ">+ Avviso</button>
+        <button class="sec" id="ordCart">Prendi dalla Cassa</button>
+        <button class="sec" id="ordSample">Esempio</button>
+        <button class="sec" id="ordClear">Svuota</button>
+      </div>
+      <label>Note generali</label><input id="ordNote" placeholder="es. tavolo con fretta" />
+      <div class="row">
+        <div><label>Dimensione piatti</label>
+          <select id="ordSize">
+            <option value="tall">Alti (nomi lunghi su una riga)</option>
+            <option value="big">Grandi</option>
+            <option value="normal">Normali</option>
+          </select></div>
+        <div><label>Portate</label>
+          <select id="ordSplit">
+            <option value="">Un foglio unico</option>
+            <option value="1">Un foglio per portata</option>
+          </select></div>
       </div>
     </div>
   </div>

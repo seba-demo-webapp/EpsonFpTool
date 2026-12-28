@@ -8,6 +8,8 @@
  *   "2 x PIZZA" 0A ; testo tra virgolette (\" e \\ per virgolette e barra)
  */
 
+const { wrap, layoutOrder } = require("./order");
+
 // Caratteri non ASCII utili in PC858 (ESC t 19).
 const PC858 = {
   "à": 0x85, "è": 0x8a, "é": 0x82, "ì": 0x8d, "ò": 0x95, "ù": 0x97, "ç": 0x87,
@@ -53,36 +55,19 @@ const align = (n) => cmd([0x1b, 0x61, n], `ESC a ${n}  ${["a sinistra", "al cent
 const bold = (on) => cmd([0x1b, 0x45, on ? 1 : 0], `ESC E ${on ? 1 : 0}  grassetto ${on ? "sì" : "no"}`);
 const size = (w, h) => cmd([0x1d, 0x21, ((w - 1) << 4) | (h - 1)], `GS !  larghezza x${w}, altezza x${h}`);
 
-function wrap(s, width) {
-  const out = [];
-  let line = "";
-  for (let word of String(s).split(/\s+/).filter(Boolean)) {
-    if (line && line.length + 1 + word.length > width) { out.push(line); line = ""; }
-    while (word.length > width) { out.push(word.slice(0, width)); word = word.slice(width); }
-    line = line ? line + " " + word : word;
+/** Comanda: emette solo i cambi di stile rispetto alla riga precedente. */
+function buildOrder(printer, order) {
+  const out = [...INIT];
+  let last = { align: 0, bold: false, invert: false, w: 1, h: 1 };
+  for (const r of layoutOrder(printer, order)) {
+    if (r.cut) { out.push(CUT); continue; }
+    if (r.align !== last.align) out.push(align(r.align));
+    if (r.w !== last.w || r.h !== last.h) out.push(size(r.w, r.h));
+    if (r.bold !== last.bold) out.push(bold(r.bold));
+    if (r.invert !== last.invert) out.push(cmd([0x1d, 0x42, r.invert ? 1 : 0], `GS B ${r.invert ? 1 : 0}  negativo ${r.invert ? "sì" : "no"}`));
+    out.push(str(r.text));
+    last = r;
   }
-  if (line) out.push(line);
-  return out;
-}
-
-/** Comanda: quantità e piatti in grande, senza prezzi. */
-function buildOrder(printer, { ref, note, items, time }) {
-  const cols = Number(printer.columns) || 48;
-  const sep = str("-".repeat(cols));
-  const out = [
-    ...INIT,
-    align(1), size(2, 2), ...wrap((printer.name || "COMANDA").toUpperCase(), cols >> 1).map(str),
-    ...(ref ? [bold(true), ...wrap(ref, cols >> 1).map(str), bold(false)] : []),
-    size(1, 1), str(time), align(0), sep, size(2, 2),
-  ];
-  for (const it of items) {
-    const qty = `${it.quantity} x `;
-    wrap(it.description, (cols >> 1) - qty.length).forEach((l, i) =>
-      out.push(str((i ? " ".repeat(qty.length) : qty) + l)));
-  }
-  out.push(size(1, 1), sep);
-  if (note) out.push(bold(true), ...wrap("NOTE: " + note, cols).map(str), bold(false));
-  out.push(CUT);
   return out.join("\n");
 }
 
@@ -288,4 +273,4 @@ async function send(exchange, printer, source) {
   };
 }
 
-module.exports = { wrap, now, parse, buildOrder, buildExample, preview, decodeStatus, readStatus, send, EXAMPLES };
+module.exports = { now, parse, buildOrder, buildExample, preview, decodeStatus, readStatus, send, EXAMPLES };

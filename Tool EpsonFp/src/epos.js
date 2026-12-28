@@ -5,7 +5,8 @@
  * Nessuna dipendenza da Node: il trasporto è la funzione `post` passata da chi chiama.
  */
 const { wrapSoap } = require("./fpmate-xml");
-const { wrap, now } = require("./escpos");
+const { now } = require("./escpos");
+const { layoutOrder } = require("./order");
 
 const NS = "http://www.epson-pos.com/schemas/2011/03/epos-print";
 const EMPTY = `<epos-print xmlns="${NS}" />`; // non stampa nulla: serve a leggere lo stato
@@ -23,24 +24,21 @@ const size = (w, h) => set(`width="${w}" height="${h}"`);
 const CUT = '<cut type="feed" />';
 const INIT = [set('lang="it"')];
 
-/** Stessa comanda di escpos.buildOrder. */
-function buildOrder(printer, { ref, note, items, time }) {
-  const cols = Number(printer.columns) || 48;
-  const sep = line("-".repeat(cols));
-  const out = [
-    ...INIT, set('align="center"'), size(2, 2),
-    ...wrap((printer.name || "COMANDA").toUpperCase(), cols >> 1).map((l) => line(l)),
-    ...(ref ? [set('em="true"'), ...wrap(ref, cols >> 1).map((l) => line(l)), set('em="false"')] : []),
-    size(1, 1), line(time), set('align="left"'), sep, size(2, 2),
-  ];
-  for (const it of items) {
-    const qty = `${it.quantity} x `;
-    wrap(it.description, (cols >> 1) - qty.length).forEach((l, i) =>
-      out.push(line((i ? " ".repeat(qty.length) : qty) + l)));
-  }
-  out.push(size(1, 1), sep);
-  if (note) out.push(set('em="true"'), ...wrap("NOTE: " + note, cols).map((l) => line(l)), set('em="false"'));
-  return doc([...out, CUT]);
+/** Stessa comanda di escpos.buildOrder: anche qui solo gli attributi che cambiano. */
+function buildOrder(printer, order) {
+  const names = ["left", "center", "right"];
+  let last = { align: 0, bold: false, invert: false, w: 1, h: 1 };
+  return doc([...INIT, ...layoutOrder(printer, order).map((r) => {
+    if (r.cut) return CUT;
+    const attrs = [
+      r.align !== last.align && `align="${names[r.align]}"`,
+      (r.w !== last.w || r.h !== last.h) && `width="${r.w}" height="${r.h}"`,
+      r.bold !== last.bold && `em="${r.bold}"`,
+      r.invert !== last.invert && `reverse="${r.invert}"`,
+    ].filter(Boolean).join(" ");
+    last = r;
+    return line(r.text, attrs);
+  })]);
 }
 
 const cutTest = (type, feed) => [
