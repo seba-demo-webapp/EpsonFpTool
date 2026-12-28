@@ -3,7 +3,8 @@
 
 const $ = (id) => document.getElementById(id);
 let cart = [];
-let payment = "cash";
+let payments = []; // pagamenti parziali già aggiunti
+let config = {};
 
 const eur = (n) =>
   "€ " + Number(n).toFixed(2).replace(".", ",");
@@ -25,9 +26,11 @@ function render() {
   $("empty").style.display = cart.length ? "none" : "block";
   const total = cart.reduce((s, it) => s + it.quantity * it.unitPrice, 0);
   $("total").textContent = eur(total);
+  renderPayments();
 }
 
 const errText = (res) => "❌ " + (res.message || "Errore sconosciuto");
+const errMsg = (err) => String((err && err.message) || err).replace(/^.*Error: /, "");
 
 function showMsg(text, ok) {
   const m = $("msg");
@@ -61,15 +64,119 @@ $("rows").addEventListener("click", (e) => {
   if (i !== null) { cart.splice(+i, 1); render(); }
 });
 
-$("clear").addEventListener("click", () => { cart = []; resetReceipt(); $("msg").className = "msg"; render(); });
+$("clear").addEventListener("click", () => { cart = []; resetPayments(); resetReceipt(); $("msg").className = "msg"; render(); });
 
 // ---- Pagamento ----
-document.querySelectorAll(".pay button").forEach((b) => {
-  b.addEventListener("click", () => {
-    payment = b.getAttribute("data-pay");
-    document.querySelectorAll(".pay button").forEach((x) => x.classList.remove("on"));
-    b.classList.add("on");
+// Nomi mostrati in cassa; tipi, indici e regole stanno in src/fpmate-xml.js.
+const PAY_KINDS = {
+  cash: { name: "Contanti", choice: "Voce contanti", from: 0, to: 5 },
+  card: { name: "Carta / elettronico", choice: "Carta", from: 1, to: 10 },
+  ticket: { name: "Ticket singolo", choice: "Ticket", from: 1, to: 10 },
+  tickets: { name: "Ticket multipli", qty: true },
+  cheque: { name: "Assegni" },
+  unpaid: { name: "Non riscosso (beni e servizi)" },
+  unpaidGoods: { name: "Non riscosso (solo beni)" },
+  unpaidServices: { name: "Non riscosso (solo servizi)" },
+  invoice: { name: "Segue fattura", exclusive: true },
+  ssn: { name: "Non riscosso SSN (farmacie)", exclusive: true },
+  discount: { name: "Sconto a pagare" },
+  multiuse: { name: "Buono multiuso" },
+};
+const DEFAULT_NAMES = { cash: "CONTANTI", card: "CARTA", ticket: "TICKET" };
+
+const customName = (kind, index) => ((config.payNames || {})[kind] || {})[index];
+
+function indexName(kind, index) {
+  if (kind === "cash" && index === 0) return DEFAULT_NAMES.cash;
+  return customName(kind, index) || `${DEFAULT_NAMES[kind]} ${index}`;
+}
+
+Object.entries(PAY_KINDS).forEach(([k, d]) => $("payKind").add(new Option(d.name, k)));
+
+function selectKind(kind) {
+  const d = PAY_KINDS[kind];
+  $("payKind").value = kind;
+  document.querySelectorAll(".pay button").forEach((x) =>
+    x.classList.toggle("on", x.getAttribute("data-pay") === kind));
+  $("payIdx").innerHTML = "";
+  if (d.choice) for (let i = d.from; i <= d.to; i++) $("payIdx").add(new Option(indexName(kind, i), i));
+  $("payIdxBox").classList.toggle("hidden", !d.choice && !d.qty);
+  $("payIdx").classList.toggle("hidden", !d.choice);
+  $("payQty").classList.toggle("hidden", !d.qty);
+  $("payIdxLbl").textContent = d.qty ? "Numero di ticket" : d.choice || "";
+  $("payAmtBox").classList.toggle("hidden", !!d.exclusive);
+  $("payAdd").classList.toggle("hidden", !!d.exclusive);
+  $("payAmtLbl").textContent = kind === "cash" ? "Ricevuti €" : d.qty ? "Valore di un ticket €" : "Importo €";
+  $("payQty").value = "1";
+  $("payAmt").value = "";
+  renderPayments();
+}
+
+function currentPayment() {
+  const kind = $("payKind").value;
+  const d = PAY_KINDS[kind];
+  const p = { kind };
+  if (d.choice) {
+    p.index = +$("payIdx").value;
+    p.description = customName(kind, p.index);
+  }
+  if (d.qty) p.index = +$("payQty").value;
+  if (!d.exclusive && $("payAmt").value !== "") p.amount = +$("payAmt").value;
+  return p;
+}
+
+const cents = (n) => Math.round(n * 100);
+const cartCents = () => cart.reduce((c, it) => c + it.quantity * cents(it.unitPrice), 0);
+const payCents = (p) => cents(p.amount || 0) * (p.kind === "tickets" ? p.index : 1);
+const leftCents = () => cartCents() - payments.reduce((c, p) => c + payCents(p), 0);
+
+function renderPayments() {
+  const rows = $("payRows");
+  rows.innerHTML = "";
+  payments.forEach((p, i) => {
+    const d = PAY_KINDS[p.kind];
+    const tr = document.createElement("tr");
+    tr.innerHTML = `<td class="d"></td><td class="num">${eur(payCents(p) / 100)}</td><td><span class="x" data-i="${i}">✕</span></td>`;
+    tr.querySelector(".d").textContent =
+      d.choice ? indexName(p.kind, p.index) : d.qty ? `${p.index} × ticket da ${eur(p.amount)}` : d.name;
+    rows.appendChild(tr);
   });
+  const left = leftCents();
+  const cur = currentPayment();
+  const after = left - (cur.amount === undefined ? left : payCents(cur));
+  let label = "Da pagare", value = left;
+  if (left < 0) label = "Pagamenti oltre il totale", value = -left;
+  else if (after > 0) label = "Mancano", value = after;
+  else if (after < 0) label = cur.kind === "cash" ? "Resto" : "Oltre il totale", value = -after;
+  $("payInfoLbl").textContent = label;
+  $("payInfo").textContent = eur(value / 100);
+}
+
+function resetPayments() {
+  payments = [];
+  selectKind("cash");
+}
+
+document.querySelectorAll(".pay button").forEach((b) =>
+  b.addEventListener("click", () => selectKind(b.getAttribute("data-pay"))));
+$("payKind").addEventListener("change", () => selectKind($("payKind").value));
+["payAmt", "payQty", "payIdx"].forEach((id) => $(id).addEventListener("input", renderPayments));
+
+$("payAdd").addEventListener("click", () => {
+  const p = currentPayment();
+  if (!(p.amount > 0)) return showMsg("Inserisci l'importo del pagamento parziale.", false);
+  if (p.kind === "tickets" && !(Number.isInteger(p.index) && p.index >= 1 && p.index <= 99))
+    return showMsg("Il numero di ticket va da 1 a 99.", false);
+  if (payCents(p) >= leftCents())
+    return showMsg("Questo importo copre già tutto: premi direttamente «Stampa».", false);
+  payments.push(p);
+  $("msg").className = "msg";
+  selectKind(p.kind);
+});
+
+$("payRows").addEventListener("click", (e) => {
+  const i = e.target.getAttribute("data-i");
+  if (i !== null) { payments.splice(+i, 1); renderPayments(); }
 });
 
 // ---- Scontrino Smart ----
@@ -90,13 +197,16 @@ $("print").addEventListener("click", async () => {
   const receipt = { mode: $("rcptMode").value, email: $("rcptEmail").value.trim() };
   if (receipt.mode !== "paper" && !$("rcptEmail").checkValidity())
     return showMsg("Inserisci l'e-mail del cliente.", false);
+  const cur = currentPayment();
+  const change = cur.kind === "cash" && cur.amount ? payCents(cur) - leftCents() : 0;
   $("print").disabled = true;
   showMsg("Invio alla stampante…", true);
   try {
-    const res = await window.cassa.printReceipt({ items: cart, payment, receipt });
+    const res = await window.cassa.printReceipt({ items: cart, payments: [...payments, currentPayment()], receipt });
     if (res.success) {
-      showMsg(`✅ Documento emesso${res.receiptNumber ? " (n. " + res.receiptNumber + ")" : ""}.`, true);
+      showMsg(`✅ Documento emesso${res.receiptNumber ? " (n. " + res.receiptNumber + ")" : ""}.${change > 0 ? " Resto: " + eur(change / 100) : ""}`, true);
       cart = [];
+      resetPayments();
       resetReceipt();
       render();
     } else {
@@ -104,7 +214,7 @@ $("print").addEventListener("click", async () => {
       console.error("Risposta stampante:", res.raw);
     }
   } catch (err) {
-    showMsg("❌ " + err, false);
+    showMsg("❌ " + errMsg(err), false);
   } finally {
     $("print").disabled = false;
   }
@@ -118,7 +228,7 @@ $("zreport").addEventListener("click", async () => {
     const res = await window.cassa.dailyClose();
     showMsg(res.success ? `✅ Chiusura Z eseguita${res.zRepNumber ? " (n. " + res.zRepNumber + ")" : ""}.` : errText(res), res.success);
   } catch (err) {
-    showMsg("❌ " + err, false);
+    showMsg("❌ " + errMsg(err), false);
   } finally {
     $("zreport").disabled = false;
   }
@@ -127,6 +237,8 @@ $("zreport").addEventListener("click", async () => {
 // ---- Configurazione ----
 async function loadCfg() {
   const cfg = await window.cassa.getConfig();
+  config = cfg;
+  selectKind($("payKind").value);
   $("ip").value = cfg.ip || "";
   $("operator").value = cfg.operator || "1";
   $("timeout").value = cfg.timeoutMs || 10000;
@@ -138,6 +250,7 @@ async function loadCfg() {
 
 $("saveCfg").addEventListener("click", async () => {
   const cfg = {
+    ...config,
     ip: $("ip").value.trim(),
     operator: $("operator").value.trim() || "1",
     timeoutMs: parseInt($("timeout").value, 10) || 10000,
@@ -149,6 +262,7 @@ $("saveCfg").addEventListener("click", async () => {
   showMsg("✅ Configurazione salvata.", true);
 });
 
+resetPayments();
 loadCfg();
 render();
 
@@ -264,7 +378,7 @@ document.querySelectorAll("[data-build]").forEach((btn) => {
         ? "🔎 XML di lettura pronto. Premi «Invia» per interrogare la stampante."
         : "✏️ XML generato. Controlla/modifica a destra, poi premi «Invia».", true);
     } catch (err) {
-      cfgShow("❌ " + err, false);
+      cfgShow("❌ " + errMsg(err), false);
     }
   });
 });
@@ -281,8 +395,34 @@ $("cfgSend").addEventListener("click", async () => {
     if (res.success) cfgShow(res.decoded ? "✅ " + res.decoded : "✅ Comando eseguito dalla stampante.", true);
     else cfgShow(errText(res), false);
   } catch (err) {
-    cfgShow("❌ " + err, false);
+    cfgShow("❌ " + errMsg(err), false);
   } finally {
     $("cfgSend").disabled = false;
+  }
+});
+
+// ---- Nomi dei pagamenti: letti dalla stampante e usati in cassa e sullo scontrino ----
+$("payNames").addEventListener("click", async () => {
+  const btn = $("payNames");
+  btn.disabled = true;
+  const names = { cash: {}, card: {}, ticket: {} };
+  try {
+    for (const [subkind, to] of [["cash", 5], ["card", 10], ["ticket", 10]]) {
+      for (let index = 1; index <= to; index++) {
+        cfgShow(`Lettura nomi: ${PAY_KINDS[subkind].name} ${index}/${to}…`, true);
+        const res = await window.cassa.sendConfig(
+          await window.cassa.buildConfig("payments:read", { subkind, index }));
+        if (!res.success) return cfgShow(errText(res), false);
+        const name = (res.responseData || "").slice(2, 22).trim(); // N[2] DESC[20]
+        if (name) names[subkind][index] = name;
+      }
+    }
+    await window.cassa.setConfig({ ...config, payNames: names });
+    await loadCfg();
+    cfgShow("✅ Nomi importati: ora li trovi in cassa.", true);
+  } catch (err) {
+    cfgShow("❌ " + errMsg(err), false);
+  } finally {
+    btn.disabled = false;
   }
 });

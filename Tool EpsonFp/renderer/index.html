@@ -113,6 +113,17 @@
         <button class="sec" data-pay="ticket">🎫 Ticket</button>
       </div>
       <div class="row">
+        <div><label>Tipo di pagamento</label><select id="payKind"></select></div>
+        <div id="payIdxBox"><label id="payIdxLbl"></label>
+          <select id="payIdx"></select>
+          <input id="payQty" type="number" min="1" max="99" step="1" value="1" />
+        </div>
+        <div id="payAmtBox"><label id="payAmtLbl"></label><input id="payAmt" type="number" step="0.01" min="0" inputmode="decimal" /></div>
+      </div>
+      <button class="sec" id="payAdd" style="width:100%;margin-top:10px">+ Aggiungi come pagamento parziale</button>
+      <table><tbody id="payRows"></tbody></table>
+      <div class="tot" style="margin:10px 0"><span id="payInfoLbl"></span><b id="payInfo" style="font-size:18px"></b></div>
+      <div class="row">
         <div><label>Scontrino</label>
           <select id="rcptMode">
             <option value="paper">Carta</option>
@@ -230,6 +241,7 @@
         <button class="sec" data-build="payments:read" data-sub="card">Leggi carte</button>
         <button class="sec" data-build="payments:read" data-sub="ticket">Leggi ticket</button>
         <button class="sec" data-build="payments:read" data-sub="cash">Leggi contanti</button>
+        <button class="sec" id="payNames" style="flex-basis:100%">Importa in cassa i nomi programmati</button>
       </div>
     </div>
 

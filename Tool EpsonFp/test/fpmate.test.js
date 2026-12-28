@@ -9,7 +9,7 @@ const items = [{ description: "PANE & <VINO>", quantity: 3, unitPrice: 1.1, depa
 
 test("tipo e indice di pagamento", () => {
   const xml = (payment) => fp.buildReceiptXml({ items, payment });
-  assert.match(xml("cash"), /payment="3\.30" paymentType="0" index="0"/);
+  assert.match(xml("cash"), /payment="0\.00" paymentType="0" index="0"/);
   assert.match(xml("card"), /paymentType="2" index="1"/);
   assert.match(xml("ticket"), /paymentType="3" index="1"/);
   assert.match(xml("cash"), /PANE &amp; &lt;VINO&gt;/);
@@ -71,4 +71,38 @@ test("la chiusura Z attende la trasmissione", () => {
   const xml = fp.buildDailyCloseXml();
   assert.match(xml, /timeout="60000"/);
   assert.ok(fp.httpTimeout({ timeoutMs: 10000 }, xml) > 60000);
+});
+
+test("tutti i pagamenti: tipo e indice da protocollo 1-084", () => {
+  const expected = {
+    cash: "0/0", cheque: "1/0", card: "2/1", ticket: "3/1", unpaid: "5/0", unpaidGoods: "5/1",
+    unpaidServices: "5/2", invoice: "5/3", ssn: "5/5", discount: "6/0", multiuse: "6/1",
+  };
+  for (const [kind, want] of Object.entries(expected)) {
+    const [l] = fp.resolvePayments(10, [{ kind }]).lines;
+    assert.strictEqual(`${l.type}/${l.index}`, want, kind);
+  }
+  assert.deepStrictEqual(Object.keys(fp.PAYMENTS).sort(), [...Object.keys(expected), "tickets"].sort());
+});
+
+test("pagamento misto, resto e ticket multipli", () => {
+  const r = fp.resolvePayments(20, [
+    { kind: "cash", amount: 10 },
+    { kind: "tickets", index: 2, amount: 5 },
+    { kind: "card", index: 3, amount: 4, description: "BANCOMAT" },
+  ]);
+  assert.deepStrictEqual(r.lines.map((l) => [l.type, l.index, l.cents]), [[4, 2, 500], [2, 3, 400], [0, 0, 1000]]);
+  assert.strictEqual(r.change, 4);
+  assert.strictEqual(r.lines[1].description, "BANCOMAT");
+});
+
+test("pagamenti rifiutati", () => {
+  const bad = (list) => assert.throws(() => fp.buildReceiptXml({ items, payments: list }));
+  bad([]);
+  bad([{ kind: "card", amount: 1 }]); // incompleto
+  bad([{ kind: "ticket", amount: 5 }]); // oltre il totale
+  bad([{ kind: "invoice" }, { kind: "cash" }]); // deve essere l'unico
+  bad([{ kind: "card", index: 0 }]);
+  bad([{ kind: "card" }, { kind: "cash" }]); // già coperto
+  bad([{ kind: "tickets", index: 1 }]); // manca il valore
 });

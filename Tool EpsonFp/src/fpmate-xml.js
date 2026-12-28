@@ -3,14 +3,23 @@
  * Nessuna dipendenza da Node: usato sia da Electron sia dall'app Android.
  */
 
-// Tipo e indice di pagamento (Communication Protocol Rev. 8.10, comando 1-084).
-// Contanti: indice 0 = "CONTANTI" standard (1-5 sono le descrizioni di 4-053).
-// Carta: indice 0 significherebbe "Credito / non riscosso", quindi serve 1-10.
-// Ticket: indice 1-10 = numero del ticket.
+// Pagamenti (Communication Protocol Rev. 8.10, comando 1-084).
+// Con min/max l'indice è a scelta; `index` indica invece un indice fisso.
+// Carta con indice 0 significherebbe "Credito / non riscosso": si parte da 1.
+// `exclusive`: deve essere l'unico pagamento del documento.
 const PAYMENTS = {
-  cash: { type: 0, index: 0, label: "CONTANTI" },
-  card: { type: 2, index: 1, label: "CARTA" },
-  ticket: { type: 3, index: 1, label: "TICKET" },
+  cash: { type: 0, min: 0, max: 5, label: "CONTANTI" },
+  cheque: { type: 1, index: 0, label: "ASSEGNI" },
+  card: { type: 2, min: 1, max: 10, label: "CARTA" },
+  ticket: { type: 3, min: 1, max: 10, label: "TICKET" },
+  tickets: { type: 4, min: 1, max: 99, label: "TICKET" }, // indice = quantità, importo = valore unitario
+  unpaid: { type: 5, index: 0, label: "NON RISCOSSO" },
+  unpaidGoods: { type: 5, index: 1, label: "NON RISCOSSO BENI" },
+  unpaidServices: { type: 5, index: 2, label: "NON RISCOSSO SERVIZI" },
+  invoice: { type: 5, index: 3, label: "SEGUE FATTURA", exclusive: true },
+  ssn: { type: 5, index: 5, label: "NON RISCOSSO SSN", exclusive: true },
+  discount: { type: 6, index: 0, label: "SCONTO A PAGARE" },
+  multiuse: { type: 6, index: 1, label: "BUONO MULTIUSO" },
 };
 
 // Scontrino Smart (E-Receipt), comando 1-133: tipo di emissione del documento.
@@ -34,6 +43,47 @@ function money(n) {
 /** Totale in euro, sommato in centesimi per evitare errori di virgola mobile. */
 function totalOf(items) {
   return items.reduce((c, it) => c + Math.round(it.quantity * Math.round(it.unitPrice * 100)), 0) / 100;
+}
+
+/**
+ * Controlla i pagamenti e li prepara per la stampante.
+ * Ogni voce: { kind, index?, amount?, description? }; senza amount salda il residuo.
+ * I contanti vanno per ultimi: sono gli unici che possono superare il totale (resto).
+ */
+function resolvePayments(total, payments) {
+  const due = Math.round(total * 100);
+  let left = due;
+  const list = payments.map((p) => {
+    const def = PAYMENTS[p.kind];
+    if (!def) throw new Error("Tipo di pagamento sconosciuto: " + p.kind);
+    const index = def.index ?? Number(p.index ?? def.min);
+    if (def.min !== undefined && !(Number.isInteger(index) && index >= def.min && index <= def.max))
+      throw new Error(`${def.label}: numero non valido (${def.min}-${def.max})`);
+    return { ...p, def, index };
+  });
+  if (!list.length) throw new Error("Nessun pagamento");
+  if (list.length > 1) {
+    const only = list.find((p) => p.def.exclusive);
+    if (only) throw new Error(`${only.def.label} deve essere l'unico pagamento del documento`);
+  }
+  list.sort((a, b) => (a.kind === "cash") - (b.kind === "cash"));
+
+  const lines = list.map((p) => {
+    const { def, index } = p;
+    if (left <= 0 && due > 0) throw new Error("Il totale è già coperto: togli un pagamento");
+    const given = p.amount === undefined || p.amount === null || p.amount === "" ? null : Number(p.amount);
+    if (given !== null && !(given > 0)) throw new Error(`${def.label}: importo non valido`);
+    if (p.kind === "tickets" && given === null) throw new Error("Ticket multipli: indica il valore di un ticket");
+
+    let cents = given === null || def.exclusive ? left : Math.round(given * 100);
+    const covered = p.kind === "tickets" ? cents * index : cents;
+    if (covered > left && p.kind !== "cash") throw new Error(`${def.label}: supera l'importo da pagare`);
+    // 0 = "salda il residuo": corretto anche se la stampante arrotonda i contanti.
+    if (p.kind === "cash" && covered === left) cents = 0;
+    left -= covered;
+    return { type: def.type, index, cents, description: String(p.description || def.label).slice(0, 38) };
+  });
+  return { lines, missing: Math.max(left, 0) / 100, change: Math.max(-left, 0) / 100 };
 }
 
 /**
@@ -69,16 +119,25 @@ function buildReceiptXml(input) {
     )
     .join("\n");
 
-  const pay = PAYMENTS[input.payment];
-  if (!pay) throw new Error("Tipo di pagamento sconosciuto: " + input.payment);
+  const { lines, missing } = resolvePayments(
+    totalOf(input.items),
+    input.payments || [{ kind: input.payment }]
+  );
+  if (missing > 0) throw new Error(`Pagamento incompleto: mancano € ${money(missing)}`);
+  const paymentLines = lines
+    .map(
+      (p) =>
+        `    <printRecTotal operator="${op}" description="${esc(p.description)}" payment="${money(
+          p.cents / 100
+        )}" paymentType="${p.type}" index="${p.index}" justification="1" />`
+    )
+    .join("\n");
 
   return `<?xml version="1.0" encoding="utf-8"?>
 <printerFiscalReceipt>
 ${buildEReceiptXml(input.operator ?? "1", input.receipt)}    <beginFiscalReceipt operator="${op}" />
 ${itemLines}
-    <printRecTotal operator="${op}" description="${pay.label}" payment="${money(
-    totalOf(input.items)
-  )}" paymentType="${pay.type}" index="${pay.index}" justification="1" />
+${paymentLines}
     <endFiscalReceipt operator="${op}" />
 </printerFiscalReceipt>`;
 }
@@ -198,6 +257,7 @@ function networkError(err) {
 module.exports = {
   PAYMENTS,
   totalOf,
+  resolvePayments,
   buildReceiptXml,
   buildDailyCloseXml,
   parseResponse,
