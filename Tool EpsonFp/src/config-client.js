@@ -59,7 +59,7 @@ function single(command, data, comment, timeout = DEFAULT_TIMEOUT) {
   const c = comment ? ` comment="${esc(comment)}"` : "";
   return `<?xml version="1.0" encoding="utf-8"?>
 <printerCommand>
-  <directIO command="${command}" data="${data}" timeout="${timeout}"${c} />
+  <directIO command="${command}" data="${esc(data)}" timeout="${timeout}"${c} />
 </printerCommand>`;
 }
 
@@ -218,6 +218,8 @@ const FLAGS = {
   34: "ORA LEGALE (cambio ora solare/legale)",
   57: "RT PAGAMENTI (dettaglio forme di pagamento)",
   58: "RT RESO MERCE = NdC (resi come nota di credito)",
+  62: "SIMULAZIONE (giornata chiusa; trasmette con simulazione=true)",
+  63: "MODALITÀ DEMO (giornata chiusa; non trasmette i corrispettivi)",
   59: "RT ANNULLAM. = NdC (annulli come nota di credito)",
 };
 
@@ -281,7 +283,41 @@ function decodeResponse(command, data) {
   }
 }
 
+/** Genera l'XML per una richiesta della UI. */
+function buildConfig(kind, payload) {
+  switch (kind) {
+    case "header":        return buildHeaderXml(payload.lines, payload.commit !== false);
+    case "header:read":   return buildReadHeaderXml(payload.number);
+    case "department":    return buildDepartmentXml(payload);
+    case "department:read": return buildReadDepartmentXml(payload.number);
+    case "vat":           return buildVatXml(payload);
+    case "vat:read":      return buildReadVatXml(payload.group);
+    case "card":          return buildCreditCardXml(payload.index, payload.description);
+    case "ticket":        return buildTicketXml(payload.index, payload.description, payload.value);
+    case "cash":          return buildCashXml(payload.index, payload.description);
+    case "payments:read": return buildReadPaymentsXml(payload.subkind, payload.index);
+    case "operator":      return buildOperatorXml(payload);
+    case "operator:read": return buildReadOperatorXml(payload.number);
+    case "datetime":      return buildDateTimeXml(payload);
+    case "datetime:read": return buildReadDateTimeXml();
+    case "flag":          return buildFlagXml(payload.number, payload.value);
+    case "flag:read":     return buildReadFlagXml(payload.number);
+    default: throw new Error("kind sconosciuto: " + kind);
+  }
+}
+
+/** Se è una lettura, aggiunge responseData in forma leggibile. */
+function withDecoded(res, xml) {
+  if (res.responseData) {
+    const cmd = res.responseCommand || (xml.match(/command="(\d+)"/) || [])[1];
+    res.decoded = decodeResponse(cmd, res.responseData);
+  }
+  return res;
+}
+
 module.exports = {
+  buildConfig,
+  withDecoded,
   buildHeaderXml,
   buildReadHeaderXml,
   buildDepartmentXml,

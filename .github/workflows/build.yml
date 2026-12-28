@@ -1,6 +1,6 @@
 name: Build app
 
-# Builda Mac (.dmg) e Windows (.exe) ad ogni push sul branch principale,
+# Builda Mac (.dmg), Windows (.exe) e Android (.apk) ad ogni push sul branch principale,
 # ad ogni tag "v*" e manualmente dalla tab Actions di GitHub.
 on:
   push:
@@ -32,6 +32,9 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Test
+        run: npm test
+
       - name: Build (macOS)
         if: matrix.name == 'mac'
         run: npm run dist
@@ -49,11 +52,46 @@ jobs:
             Tool EpsonFp/release/*.exe
           if-no-files-found: ignore
 
+  # APK di debug: installabile sul tablet abilitando le "origini sconosciute".
+  android:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: Tool EpsonFp
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build APK
+        run: |
+          npm run build:www
+          npx cap add android
+          npm run android:apk
+          mkdir -p release
+          cp android/app/build/outputs/apk/debug/app-debug.apk release/cassa-rt-epson.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cassa-rt-epson-android
+          path: Tool EpsonFp/release/*.apk
+          if-no-files-found: error
+
   # Se hai pushato un tag "v1.2.3", crea automaticamente una Release
-  # con allegati .dmg e .exe.
+  # con allegati .dmg, .exe e .apk.
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: build
+    needs: [build, android]
     runs-on: ubuntu-latest
     permissions:
       contents: write

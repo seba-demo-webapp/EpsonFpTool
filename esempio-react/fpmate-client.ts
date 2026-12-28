@@ -40,6 +40,7 @@ export interface FpResponse {
 
 export interface PrinterConfig {
   ip: string;            // es. "192.168.1.251"
+  devid?: string;        // default "local_printer"
   timeoutMs?: number;    // timeout lato stampante, default 10000
   https?: boolean;       // alcune config usano https; default false (http)
 }
@@ -51,6 +52,10 @@ const PAYMENT_CODE: Record<PaymentType, number> = {
   card: 2,   // pagamento elettronico
   ticket: 3, // ticket / buoni
 };
+
+// Indice: contanti 0 = "CONTANTI" standard; carte e ticket 1-10
+// (carta con indice 0 sarebbe "Credito / non riscosso").
+const PAYMENT_INDEX: Record<PaymentType, number> = { cash: 0, card: 1, ticket: 1 };
 
 // ---------- Costruzione XML ----------
 
@@ -85,9 +90,9 @@ export function buildReceiptXml(input: ReceiptInput): string {
     .join("\n");
 
   const total = input.items.reduce(
-    (sum, it) => sum + it.quantity * it.unitPrice,
+    (cents, it) => cents + Math.round(it.quantity * Math.round(it.unitPrice * 100)),
     0
-  );
+  ) / 100;
 
   const paymentCode = PAYMENT_CODE[input.payment];
 
@@ -97,7 +102,7 @@ export function buildReceiptXml(input: ReceiptInput): string {
 ${itemLines}
     <printRecTotal operator="${op}" description="PAGAMENTO" payment="${money(
     total
-  )}" paymentType="${paymentCode}" index="1" />
+  )}" paymentType="${paymentCode}" index="${PAYMENT_INDEX[input.payment]}" justification="1" />
     <endFiscalReceipt operator="${op}" />
 </printerFiscalReceipt>`;
 }
@@ -107,20 +112,29 @@ export function buildDailyCloseXml(operator = "1"): string {
   const op = esc(operator);
   return `<?xml version="1.0" encoding="utf-8"?>
 <printerFiscalReport>
-    <printZReport operator="${op}" />
+    <printZReport operator="${op}" timeout="60000" />
 </printerFiscalReport>`;
 }
 
 // ---------- Invio ----------
+
+/** La stampante richiede il payload dentro un envelope SOAP. */
+function wrapSoap(xml: string): string {
+  const inner = xml.replace(/^\s*<\?xml[^>]*\?>\s*/i, "");
+  return `<?xml version="1.0" encoding="utf-8"?>
+<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/">
+<s:Body>
+${inner}
+</s:Body>
+</s:Envelope>`;
+}
 
 /** Estrae i campi principali dalla risposta XML della stampante. */
 function parseResponse(xml: string): FpResponse {
   const successMatch = xml.match(/success="?(true|false|1|0)"?/i);
   const codeMatch = xml.match(/code="([^"]*)"/i);
   const statusMatch = xml.match(/status="([^"]*)"/i);
-  const recMatch =
-    xml.match(/fiscalReceiptNumber="([^"]*)"/i) ||
-    xml.match(/receiptNumber="([^"]*)"/i);
+  const recMatch = xml.match(/<fiscalReceiptNumber>([^<]*)</i);
 
   const successVal = successMatch?.[1]?.toLowerCase();
   return {
@@ -142,16 +156,16 @@ export async function sendToPrinter(
 ): Promise<FpResponse> {
   const scheme = cfg.https ? "https" : "http";
   const timeout = cfg.timeoutMs ?? 10000;
-  const url = `${scheme}://${cfg.ip}/cgi-bin/fpmate.cgi?devid=local_printer&timeout=${timeout}`;
+  const url = `${scheme}://${cfg.ip}/cgi-bin/fpmate.cgi?devid=${encodeURIComponent(cfg.devid ?? "local_printer")}&timeout=${timeout}`;
 
   const controller = new AbortController();
-  const t = setTimeout(() => controller.abort(), timeout + 2000);
+  const t = setTimeout(() => controller.abort(), (xml.includes("printZReport") ? 60000 : timeout) + 5000);
 
   try {
     const res = await fetch(url, {
       method: "POST",
       headers: { "Content-Type": "text/xml; charset=utf-8" },
-      body: xml,
+      body: wrapSoap(xml),
       signal: controller.signal,
     });
 

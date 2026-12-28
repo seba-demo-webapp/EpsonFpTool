@@ -203,6 +203,20 @@ Da inviare prima della chiusura; vengono stampati nel documento. (Inibiti sulle 
 
 ---
 
+### Scontrino Smart (E-Receipt)
+
+Documento digitale via e-mail. Da inviare **prima** di `<beginFiscalReceipt>`, con `<directIO>`:
+
+| Comando | Dati |
+|---------|------|
+| `1-133` modalità di emissione | OP[2] + tipo[2] (`00` carta, `01` digitale, `02` entrambi) + validità[2] (`01` permanente, `02` solo il prossimo) |
+| `1-132` cliente | OP[2] + tipo[2] (`00` ID registrato, `01` e-mail, `03` anonimo) + ID[256, spazi a destra] |
+
+Servono una licenza attiva, un RT nativo (matricola 99IEB/99IEC) e firmware 9.00 BN 356 o successivo.
+Fonti: scontrinosmart.it, *ePOS Fiscal Print Solution Development Guide* Rev. U §11.7.
+
+---
+
 ## 11. Apertura cassetto
 
 **`H1=1 H2=050` — OPEN DRAWER** · XML: `<openDrawer>`

@@ -20,7 +20,26 @@
   .conn{margin-left:auto;display:flex;align-items:center;gap:8px;font-size:12px;
         background:#0b1220;padding:6px 12px;border-radius:20px;border:1px solid var(--line)}
   .wrap{display:grid;grid-template-columns:1.3fr 1fr;gap:16px;padding:16px;max-width:1200px;margin:0 auto}
-  @media(max-width:880px){.wrap{grid-template-columns:1fr}}
+  #view-config,#view-kitchen{grid-template-columns:1fr 1fr}
+  .quick{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+  .paper{background:#fff;box-sizing:border-box;max-width:100%;margin:0 auto;color:#000;font:13px/1.35 ui-monospace,Menlo,"Roboto Mono",monospace;padding:12px;border-radius:4px;overflow-x:auto}
+  .paper div{white-space:pre-wrap;word-break:break-all;min-height:1.35em}
+  .paper .note{color:#555;font-size:.85em;border-top:1px dashed #999;margin:4px 0}
+  .paper span{display:inline-block;vertical-align:top;transform-origin:top}
+  #view-creator{grid-template-columns:minmax(0,1fr) minmax(0,310px)}
+  #view-creator .side{position:sticky;top:12px;align-self:start}
+  .block{border:1px solid var(--line);border-radius:8px;padding:8px;margin-bottom:8px}
+  .block.on{border-color:var(--accent)}
+  .block .top{display:flex;gap:6px;align-items:center}.block .top+div{margin-top:8px}
+  .block .top>.name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer;padding:8px 4px;font-size:13px}
+  .block .top button{padding:8px 11px}
+  .part{border-top:1px dashed var(--line);margin-top:10px;padding-top:4px}
+  .styles{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+  .styles select{width:auto;flex:1;min-width:120px}
+  .styles button.on{outline:2px solid var(--accent);outline-offset:1px}
+  @media(max-width:620px){header{flex-wrap:wrap;gap:8px}.tabs{margin-left:0;flex-wrap:wrap}.tab{padding:6px 9px}.row{flex-wrap:wrap}.row>*{min-width:130px}#view-creator{grid-template-columns:minmax(0,1fr)}#view-creator .side{position:static}}
+  .printer{border:1px solid var(--line);border-radius:8px;padding:10px;margin-bottom:10px}
+  @media(max-width:880px){.wrap,#view-config,#view-kitchen{grid-template-columns:1fr}}
   .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:16px}
   .card h2{font-size:13px;margin:0 0 12px;color:var(--accent);text-transform:uppercase;letter-spacing:.5px}
   label{display:block;font-size:12px;color:var(--muted);margin:8px 0 3px}
@@ -71,6 +90,8 @@
   <nav class="tabs">
     <button class="tab on" data-view="cassa">Cassa</button>
     <button class="tab" data-view="config">Configurazione</button>
+    <button class="tab" data-view="kitchen">Comande</button>
+    <button class="tab" data-view="creator">Creator</button>
   </nav>
   <span class="conn"><span class="dot" id="dot"></span><span id="connTxt">—</span></span>
 </header>
@@ -80,6 +101,7 @@
   <div>
     <div class="card">
       <h2>Aggiungi articolo</h2>
+      <div class="quick" id="quick"></div>
       <div class="row">
         <div style="flex:2"><label>Descrizione</label><input id="desc" placeholder="es. CAFFE" /></div>
         <div><label>Prezzo €</label><input id="price" type="number" step="0.01" min="0" placeholder="1.20" /></div>
@@ -88,6 +110,12 @@
         <div><label>Quantità</label><input id="qty" type="number" step="1" min="1" value="1" /></div>
         <div><label>Reparto IVA</label><input id="dept" type="number" step="1" min="1" value="1" /></div>
         <div style="display:flex;align-items:flex-end"><button id="add" style="width:100%">+ Aggiungi</button></div>
+      </div>
+      <button class="sec" id="quickEdit" style="margin-top:10px">Modifica articoli rapidi</button>
+      <div id="quickBox" class="hidden" style="margin-top:10px">
+        <label>Un articolo per riga: descrizione; prezzo; reparto</label>
+        <textarea id="quickTxt"></textarea>
+        <button class="sec" id="quickSave" style="width:100%;margin-top:6px">Salva articoli rapidi</button>
       </div>
     </div>
 
@@ -111,7 +139,29 @@
         <button class="sec" data-pay="card">💳 Carta</button>
         <button class="sec" data-pay="ticket">🎫 Ticket</button>
       </div>
-      <button id="print" style="width:100%;padding:14px;font-size:15px">Stampa documento commerciale</button>
+      <div class="row">
+        <div><label>Tipo di pagamento</label><select id="payKind"></select></div>
+        <div id="payIdxBox"><label id="payIdxLbl"></label>
+          <select id="payIdx"></select>
+          <input id="payQty" type="number" min="1" max="99" step="1" value="1" />
+        </div>
+        <div id="payAmtBox"><label id="payAmtLbl"></label><input id="payAmt" type="number" step="0.01" min="0" inputmode="decimal" /></div>
+      </div>
+      <button class="sec" id="payAdd" style="width:100%;margin-top:10px">+ Aggiungi come pagamento parziale</button>
+      <table><tbody id="payRows"></tbody></table>
+      <div class="tot" style="margin:10px 0"><span id="payInfoLbl"></span><b id="payInfo" style="font-size:18px"></b></div>
+      <div class="row">
+        <div><label>Scontrino</label>
+          <select id="rcptMode">
+            <option value="paper">Carta</option>
+            <option value="both">Carta + digitale (Scontrino Smart)</option>
+            <option value="digital">Solo digitale (Scontrino Smart)</option>
+          </select>
+        </div>
+        <div id="rcptEmailBox" class="hidden"><label>E-mail cliente</label><input id="rcptEmail" type="email" maxlength="256" required /></div>
+      </div>
+      <button id="print" style="width:100%;margin-top:10px;padding:14px;font-size:15px">Stampa documento commerciale</button>
+      <button class="sec" id="orderSend" style="width:100%;margin-top:10px">🍽️ Invia comanda (non fiscale)</button>
       <div class="row" style="margin-top:10px">
         <button class="sec" id="clear">Svuota</button>
         <button class="danger" id="zreport">Chiusura Z</button>
@@ -140,7 +190,7 @@
 </div>
 
 <!-- ===================== VISTA CONFIGURAZIONE ===================== -->
-<div class="wrap hidden" id="view-config" style="grid-template-columns:1fr 1fr">
+<div class="wrap hidden" id="view-config">
   <!-- Colonna sinistra: i form -->
   <div>
     <div class="warn">
@@ -219,6 +269,7 @@
         <button class="sec" data-build="payments:read" data-sub="card">Leggi carte</button>
         <button class="sec" data-build="payments:read" data-sub="ticket">Leggi ticket</button>
         <button class="sec" data-build="payments:read" data-sub="cash">Leggi contanti</button>
+        <button class="sec" id="payNames" style="flex-basis:100%">Importa in cassa i nomi programmati</button>
       </div>
     </div>
 
@@ -278,6 +329,130 @@
     <div class="card">
       <h2>Risposta della stampante</h2>
       <pre class="resp" id="cfgResp">—</pre>
+    </div>
+  </div>
+</div>
+
+<!-- ===================== VISTA COMANDE ===================== -->
+<div class="wrap hidden" id="view-kitchen">
+  <div>
+    <div class="card">
+      <h2>Stampanti comande</h2>
+      <div id="printers"></div>
+      <div class="row">
+        <button class="sec" id="prnAdd">+ Aggiungi stampante</button>
+        <button id="prnSave">Salva stampanti</button>
+      </div>
+    </div>
+    <div class="card">
+      <h2>Componi comanda</h2>
+      <div class="row">
+        <div><label>Tavolo / riferimento</label><input id="ordRef" value="TAVOLO 12" /></div>
+        <div><label>Coperti</label><input id="ordCovers" inputmode="numeric" value="4" /></div>
+      </div>
+      <div class="row">
+        <div><label>Cameriere</label><input id="ordWaiter" value="MARIO" /></div>
+        <div><label>N. comanda</label><input id="ordNumber" value="15" /></div>
+      </div>
+      <label>Piatti e portate</label>
+      <textarea id="ordText" style="min-height:330px;font-size:14px" spellcheck="false"></textarea>
+      <div style="font-size:12px;color:var(--muted);margin:6px 0 10px">
+        <b>2 LASAGNE</b> piatto · <b>-</b> o <b>+</b> variante · <b>!</b> avviso in evidenza · <b>ANTIPASTI:</b> titolo · <b>SEGUE PRIMI</b> nuova portata
+      </div>
+      <div class="quick" id="ordDishes"></div>
+      <div class="quick">
+        <button class="sec" data-line="SEGUE ">+ SEGUE</button>
+        <button class="sec" data-line="- ">+ Variante</button>
+        <button class="sec" data-line="! ">+ Avviso</button>
+        <button class="sec" id="ordCart">Prendi dalla Cassa</button>
+        <button class="sec" id="ordSample">Esempio</button>
+        <button class="sec" id="ordClear">Svuota</button>
+      </div>
+      <div class="custom"></div>
+      <label>Note generali</label><input id="ordNote" placeholder="es. tavolo con fretta" />
+      <div class="row">
+        <div><label>Disposizione</label><button class="sec" id="ordCreator" style="width:100%">Modifica nel Creator</button></div>
+        <div><label>Portate</label>
+          <select id="ordSplit">
+            <option value="">Un foglio unico</option>
+            <option value="1">Un foglio per portata</option>
+          </select></div>
+      </div>
+    </div>
+  </div>
+  <div>
+    <div class="card">
+      <h2>Comandi di stampa</h2>
+      <label>Protocollo</label>
+      <select id="escProto">
+        <option value="escpos">ESC/POS (TCP 9100)</option>
+        <option value="epos">ePOS-Print XML (HTTP, porta 80)</option>
+      </select>
+      <div class="row">
+        <div><label>Stampante</label><select id="escPrn"></select></div>
+        <div><label>Contenuto</label><select id="escKind"></select></div>
+      </div>
+      <div class="row" style="margin:10px 0">
+        <button class="sec" id="escBuild">Genera</button>
+        <button class="sec" id="escStatus">Leggi stato</button>
+      </div>
+      <textarea id="escSrc" style="min-height:260px" spellcheck="false" ></textarea>
+      <div class="quick" id="escPalette" style="margin:10px 0 0"></div>
+      <button id="escSend" style="width:100%;margin-top:10px;padding:13px">Invia alla stampante comande</button>
+      <div class="msg" id="escMsg"></div>
+      <div class="sub-h">Anteprima approssimata</div>
+      <div class="paper" id="escPaper"></div>
+      <div class="row" style="margin-top:10px">
+        <input id="tplName" placeholder="Nome modello" />
+        <button class="sec" id="tplSave">Salva modello</button>
+        <button class="sec" id="tplDel">Elimina scelto</button>
+      </div>
+      <div class="sub-h" id="escRespH">Risposta</div>
+      <pre class="resp" id="escResp">—</pre>
+    </div>
+  </div>
+</div>
+
+<div class="wrap hidden" id="view-creator">
+  <div>
+    <div class="card">
+      <h2>Disposizione</h2>
+      <div class="row">
+        <div><label>Parti da</label><select id="layKind"></select></div>
+        <div><label>Nome</label><input id="layName" placeholder="es. La mia comanda" /></div>
+      </div>
+      <div class="row" style="margin-top:10px">
+        <button class="sec" id="laySave">Salva disposizione</button>
+        <button class="danger" id="layDel">Elimina scelta</button>
+      </div>
+      <div class="msg" id="layMsg"></div>
+    </div>
+    <div class="card">
+      <h2>Campi della stampa</h2>
+      <div id="blocks"></div>
+      <label>Aggiungi</label>
+      <div class="quick" id="blockAdd"></div>
+      <div style="font-size:12px;color:var(--muted)">
+        Tocca un campo per modificarlo. <b>{tavolo}</b> viene sostituito con il valore; se è vuoto la riga non esce.<br>
+        <b>[Coperti {coperti}]</b> sparisce da solo se è vuoto · <b>sinistra | destra</b> mette due testi ai lati.
+      </div>
+    </div>
+    <div class="card hidden" id="customCard">
+      <h2>Valori dei tuoi campi</h2>
+      <div class="custom"></div>
+    </div>
+  </div>
+  <div class="side">
+    <div class="card" style="padding:10px">
+      <h2>Anteprima</h2>
+      <div class="paper" id="crePaper"></div>
+      <select id="creProto" style="margin-top:10px">
+        <option value="escpos">ESC/POS</option>
+        <option value="epos">ePOS-Print XML</option>
+      </select>
+      <select id="crePrn" style="margin-top:6px"></select>
+      <button id="crePrint" style="width:100%;margin-top:8px">Stampa prova</button>
+      <div class="msg" id="creMsg"></div>
     </div>
   </div>
 </div>
