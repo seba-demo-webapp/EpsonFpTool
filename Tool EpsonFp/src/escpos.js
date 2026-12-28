@@ -67,7 +67,7 @@ function wrap(s, width) {
 
 /** Comanda: quantità e piatti in grande, senza prezzi. */
 function buildOrder(printer, { ref, note, items, time }) {
-  const cols = Number(printer.columns) || 42;
+  const cols = Number(printer.columns) || 48;
   const sep = str("-".repeat(cols));
   const out = [
     ...INIT,
@@ -102,6 +102,34 @@ function qrCode(text) {
   ];
 }
 
+/**
+ * Prove di taglio. La serie TM-T20 taglia sempre lasciando un punto a sinistra,
+ * anche quando si chiede il taglio totale. Con GS V 0/1 la carta si taglia dov'è: la lama sta sopra la
+ * testina (10,5 mm sulla TM-T20IV), quindi serve prima un avanzamento. Le altre funzioni avanzano da sole.
+ */
+const FEED = cmd([0x1b, 0x64, 4], "ESC d 4  avanza 4 righe (circa 15 mm)");
+const CUTS = {
+  cut0: ["GS V 0  totale", [0x1d, 0x56, 0], true],
+  cut1: ["GS V 1  parziale", [0x1d, 0x56, 1], true],
+  cut1raw: ["GS V 1  senza avanzamento", [0x1d, 0x56, 1], false],
+  cut65: ["GS V 65 0  avanza e taglio totale", [0x1d, 0x56, 65, 0], false],
+  cut66: ["GS V 66 0  avanza e taglio parziale", [0x1d, 0x56, 66, 0], false],
+  cut66n: ["GS V 66 100  avanza di piu' e taglia", [0x1d, 0x56, 66, 100], false],
+  cut98: ["GS V 98 0  prenota taglio parziale", [0x1d, 0x56, 98, 0], false],
+  cut104: ["GS V 104 0  taglia e riavvolge", [0x1d, 0x56, 104, 0], false],
+  cutm: ["ESC m  parziale, obsoleto", [0x1b, 0x6d], true],
+  cuti: ["ESC i  parziale, obsoleto", [0x1b, 0x69], true],
+};
+function cutTest(key) {
+  const [name, bytes, feed] = CUTS[key];
+  return [
+    bold(true), str("PROVA TAGLIO"), bold(false), ...wrap(name, 32).map(str), str("Ultima riga prima del taglio"),
+    ...(feed ? [FEED] : []), cmd(bytes, name),
+    // Il taglio prenotato scatta solo quando la carta arriva alla lama.
+    ...(key === "cut98" ? [str("Riga dopo la prenotazione"), cmd([0x1b, 0x64, 10], "ESC d 10  porta la carta alla lama")] : []),
+  ];
+}
+
 const EXAMPLES = {
   test: { name: "Prova stampa", build: (p) => [
     ...INIT, align(1), size(2, 2), str("PROVA"), size(1, 1), str(p.name || ""), str(`${p.ip}:${p.port || 9100}`), str(now()), CUT] },
@@ -118,6 +146,10 @@ const EXAMPLES = {
     `${hex(0x1d, 0x6b, 73, 10)} "{BPROVA-12" ; GS k 73  CODE128 (set B)`, "0A", ...qrCode("https://example.com"), CUT] },
   columns: { name: "Righello colonne", build: () => [...INIT, str("1234567890".repeat(5)), CUT] },
   drawer: { name: "Apri cassetto", build: () => [cmd([0x1b, 0x70, 0, 25, 250], "ESC p 0 25 250  impulso cassetto")] },
+  // Solo i tagli di base: gli altri si provano uno alla volta.
+  cuts: { name: "Tagli: confronto (4 scontrini)", build: () => [...INIT, ...["cut0", "cut1", "cut65", "cut66"].flatMap(cutTest)] },
+  ...Object.fromEntries(Object.entries(CUTS).map(([k, [name]]) =>
+    [k, { name: "Taglio: " + name, build: () => [...INIT, ...cutTest(k)] }])),
 };
 
 function buildExample(name, printer) {
@@ -129,6 +161,11 @@ function buildExample(name, printer) {
 
 const PC858_CHARS = Object.fromEntries(Object.entries(PC858).map(([ch, b]) => [b, ch]));
 const toChar = (b) => (b >= 0x20 && b < 0x7f ? String.fromCharCode(b) : PC858_CHARS[b] || "\u25a1");
+
+const cutNote = (m) => {
+  const kind = [0, 48, 65, 97, 103].includes(m) ? "totale" : [1, 49, 66, 98, 104].includes(m) ? "parziale" : "non valido";
+  return `✂ taglio ${kind}` + (m === 97 || m === 98 ? " prenotato" : m === 103 || m === 104 ? " e riavvolgimento" : "");
+};
 
 /**
  * Interpreta i byte come farebbe la stampante, in modo approssimato.
@@ -155,9 +192,10 @@ function preview(source) {
       continue;
     }
     if (c !== 0x1b && c !== 0x1d) { i++; continue; }
-    if (n === undefined && !(c === 0x1b && d === 0x40)) { note("Comando incompleto alla fine"); break; }
+    if (n === undefined && !(c === 0x1b && [0x40, 0x69, 0x6d].includes(d))) { note("Comando incompleto alla fine"); break; }
     let len = 3;
     if (c === 0x1b && d === 0x40) { style = reset(); align = 0; len = 2; }
+    else if (c === 0x1b && (d === 0x69 || d === 0x6d)) { note("✂ taglio parziale"); len = 2; }
     else if (c === 0x1b && d === 0x61) align = n % 48;
     else if (c === 0x1b && d === 0x45) style = { ...style, bold: !!(n & 1) };
     else if (c === 0x1b && d === 0x2d) style = { ...style, underline: n % 48 > 0 };
@@ -167,7 +205,7 @@ function preview(source) {
     else if (c === 0x1d && d === 0x21) style = { ...style, w: (n >> 4) + 1, h: (n & 7) + 1 };
     else if (c === 0x1d && d === 0x42) style = { ...style, invert: !!(n & 1) };
     else if (c === 0x1d && [0x48, 0x68, 0x77, 0x66, 0x72].includes(d)) { /* opzioni codice a barre, stato */ }
-    else if (c === 0x1d && d === 0x56) { note("✂ taglio"); if (n >= 65) len = 4; }
+    else if (c === 0x1d && d === 0x56) { note(cutNote(n)); if (n >= 65) len = 4; }
     else if (c === 0x1d && d === 0x6b) {
       const end = n >= 65 ? i + 4 + b[i + 3] : b.indexOf(0, i + 3);
       const stop = end < 0 || Number.isNaN(end) ? b.length : end;

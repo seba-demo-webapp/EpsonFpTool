@@ -64,5 +64,16 @@ test("anteprima: stili, note e comandi sconosciuti", () => {
   assert.match(rows[1].note, /taglio/);
   assert.match(rows[2].note, /1B 7A 01/);
   const notes = esc.preview(esc.buildExample("codes", {})).filter((r) => r.note).map((r) => r.note);
-  assert.deepStrictEqual(notes, ["Codice a barre: 800123456789", "Codice a barre: {BPROVA-12", "QR: https://example.com", "✂ taglio"]);
+  assert.deepStrictEqual(notes, ["Codice a barre: 800123456789", "Codice a barre: {BPROVA-12", "QR: https://example.com", "✂ taglio parziale"]);
+});
+
+test("prove di taglio: byte, anteprima e voci in elenco", () => {
+  const notes = (k) => esc.preview(esc.buildExample(k, {})).filter((r) => r.note).map((r) => r.note);
+  assert.deepStrictEqual(notes("cuts"), ["✂ taglio totale", "✂ taglio parziale", "✂ taglio totale", "✂ taglio parziale"]);
+  assert.deepStrictEqual(notes("cut98"), ["✂ taglio parziale prenotato"]);
+  assert.deepStrictEqual(notes("cut104"), ["✂ taglio parziale e riavvolgimento"]);
+  assert.deepStrictEqual(notes("cuti"), ["✂ taglio parziale"]);
+  assert.deepStrictEqual(esc.parse(esc.buildExample("cut66n", {})).slice(-4), [0x1d, 0x56, 66, 100]);
+  const ui = require("fs").readFileSync(require("path").join(__dirname, "../renderer/renderer.js"), "utf8");
+  for (const k of Object.keys(esc.EXAMPLES)) assert.match(ui, new RegExp(`\\b${k}: "`), k);
 });

@@ -478,12 +478,17 @@ $("payNames").addEventListener("click", async () => {
 });
 
 // ===================== COMANDE (ESC/POS) =====================
-const DEFAULT_PRINTERS = [{ name: "Cucina", ip: "", port: 9100, departments: "", columns: 42 }];
+const DEFAULT_PRINTERS = [{ name: "Cucina", ip: "", port: 9100, departments: "", columns: 48 }];
 const printers = () => config.printers || DEFAULT_PRINTERS;
 const PRINTER_FIELDS = [["name", "Nome"], ["ip", "Indirizzo IP"], ["port", "Porta"], ["departments", "Reparti (vuoto = tutti)"], ["columns", "Colonne"]];
 const ESC_KINDS = {
   order: "Comanda dallo scontrino", test: "Prova stampa", styles: "Stili di testo", chars: "Accenti ed euro",
   codes: "Codice a barre e QR", columns: "Righello colonne", drawer: "Apri cassetto",
+  cuts: "Tagli: confronto (4 scontrini)",
+  cut0: "Taglio: GS V 0 totale", cut1: "Taglio: GS V 1 parziale", cut1raw: "Taglio: GS V 1 senza avanzamento",
+  cut65: "Taglio: GS V 65 avanza + totale", cut66: "Taglio: GS V 66 avanza + parziale",
+  cut66n: "Taglio: GS V 66 con avanzamento extra", cut98: "Taglio: GS V 98 prenotato",
+  cut104: "Taglio: GS V 104 e riavvolge", cutm: "Taglio: ESC m obsoleto", cuti: "Taglio: ESC i obsoleto",
 };
 const templates = () => config.templates || {};
 
@@ -502,7 +507,8 @@ const PALETTE = [
   ["Sottol. sì", "1B 2D 01 ; ESC - 1"], ["Sottol. no", "1B 2D 00 ; ESC - 0"],
   ["Negativo sì", "1D 42 01 ; GS B 1"], ["Negativo no", "1D 42 00 ; GS B 0"],
   ["Normale", "1D 21 00 ; GS ! 1x1"], ["Doppio", "1D 21 11 ; GS ! 2x2"],
-  ["Taglio", "1D 56 42 00 ; GS V 66 0"],
+  ["Avanza", "1B 64 04 ; ESC d 4"],
+  ["Taglio parziale", "1D 56 42 00 ; GS V 66 0"], ["Taglio totale", "1D 56 41 00 ; GS V 65 0"],
 ];
 PALETTE.forEach(([name, code]) => {
   const b = document.createElement("button");
@@ -532,7 +538,7 @@ async function renderPreview() {
   const paper = $("escPaper");
   paper.innerHTML = "";
   const prn = printers()[+$("escPrn").value];
-  paper.style.width = `calc(${(prn && prn.columns) || 42}ch + 24px)`;
+  paper.style.width = `calc(${(prn && prn.columns) || 48}ch + 24px)`;
   rows.forEach((r) => {
     const line = document.createElement("div");
     line.style.textAlign = ["left", "center", "right"][r.align] || "left";
@@ -618,13 +624,13 @@ function renderPrinters() {
   });
 }
 
-$("prnAdd").addEventListener("click", () => addPrinterRow({ name: "Bar", ip: "", port: 9100, departments: "", columns: 42 }));
+$("prnAdd").addEventListener("click", () => addPrinterRow({ name: "Bar", ip: "", port: 9100, departments: "", columns: 48 }));
 
 $("prnSave").addEventListener("click", async () => {
   const list = [...document.querySelectorAll(".printer")].map((box) => {
     const p = {};
     box.querySelectorAll("input").forEach((i) => { p[i.dataset.key] = i.value.trim(); });
-    return { ...p, name: p.name || "Comande", port: parseInt(p.port, 10) || 9100, columns: parseInt(p.columns, 10) || 42 };
+    return { ...p, name: p.name || "Comande", port: parseInt(p.port, 10) || 9100, columns: parseInt(p.columns, 10) || 48 };
   });
   await window.cassa.setConfig({ ...config, printers: list });
   await loadCfg();
