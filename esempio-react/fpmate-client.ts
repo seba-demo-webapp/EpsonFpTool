@@ -102,7 +102,7 @@ export function buildReceiptXml(input: ReceiptInput): string {
 ${itemLines}
     <printRecTotal operator="${op}" description="PAGAMENTO" payment="${money(
     total
-  )}" paymentType="${paymentCode}" index="${PAYMENT_INDEX[input.payment]}" />
+  )}" paymentType="${paymentCode}" index="${PAYMENT_INDEX[input.payment]}" justification="1" />
     <endFiscalReceipt operator="${op}" />
 </printerFiscalReceipt>`;
 }
@@ -112,7 +112,7 @@ export function buildDailyCloseXml(operator = "1"): string {
   const op = esc(operator);
   return `<?xml version="1.0" encoding="utf-8"?>
 <printerFiscalReport>
-    <printZReport operator="${op}" />
+    <printZReport operator="${op}" timeout="60000" />
 </printerFiscalReport>`;
 }
 
@@ -134,9 +134,7 @@ function parseResponse(xml: string): FpResponse {
   const successMatch = xml.match(/success="?(true|false|1|0)"?/i);
   const codeMatch = xml.match(/code="([^"]*)"/i);
   const statusMatch = xml.match(/status="([^"]*)"/i);
-  const recMatch =
-    xml.match(/fiscalReceiptNumber="([^"]*)"/i) ||
-    xml.match(/receiptNumber="([^"]*)"/i);
+  const recMatch = xml.match(/<fiscalReceiptNumber>([^<]*)</i);
 
   const successVal = successMatch?.[1]?.toLowerCase();
   return {
@@ -161,7 +159,7 @@ export async function sendToPrinter(
   const url = `${scheme}://${cfg.ip}/cgi-bin/fpmate.cgi?devid=${encodeURIComponent(cfg.devid ?? "local_printer")}&timeout=${timeout}`;
 
   const controller = new AbortController();
-  const t = setTimeout(() => controller.abort(), timeout + 2000);
+  const t = setTimeout(() => controller.abort(), (xml.includes("printZReport") ? 60000 : timeout) + 5000);
 
   try {
     const res = await fetch(url, {

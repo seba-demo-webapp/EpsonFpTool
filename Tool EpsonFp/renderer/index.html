@@ -112,7 +112,17 @@
         <button class="sec" data-pay="card">💳 Carta</button>
         <button class="sec" data-pay="ticket">🎫 Ticket</button>
       </div>
-      <button id="print" style="width:100%;padding:14px;font-size:15px">Stampa documento commerciale</button>
+      <div class="row">
+        <div><label>Scontrino</label>
+          <select id="rcptMode">
+            <option value="paper">Carta</option>
+            <option value="both">Carta + digitale (Scontrino Smart)</option>
+            <option value="digital">Solo digitale (Scontrino Smart)</option>
+          </select>
+        </div>
+        <div id="rcptEmailBox" class="hidden"><label>E-mail cliente</label><input id="rcptEmail" type="email" maxlength="256" required /></div>
+      </div>
+      <button id="print" style="width:100%;margin-top:10px;padding:14px;font-size:15px">Stampa documento commerciale</button>
       <div class="row" style="margin-top:10px">
         <button class="sec" id="clear">Svuota</button>
         <button class="danger" id="zreport">Chiusura Z</button>

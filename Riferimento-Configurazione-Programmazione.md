@@ -219,7 +219,7 @@ Questi nomi corrispondono agli **indici** che passi nel comando di pagamento `1-
 
 ## 12. Vincolo "giornata chiusa"
 
-Diversi comandi di programmazione (tabella IVA `4-005`, reparti `4-002`, data/ora `4-001`) sono ammessi **solo a giornata logica chiusa** (`Day Opened = False`), cioè subito dopo una chiusura fiscale Z e prima del primo documento commerciale del giorno. Se tenti di modificarli a giornata aperta la stampante restituisce **Errore 17 (operazione impossibile ora)**.
+Diversi comandi di programmazione (tabella IVA `4-005`, reparti `4-002`, data/ora `4-001`, intestazione `3-016`) sono ammessi **solo a giornata logica chiusa** (`Day Opened = False`), cioè subito dopo una chiusura fiscale Z e prima del primo documento commerciale del giorno. Se tenti di modificarli a giornata aperta la stampante restituisce **Errore 17 (operazione impossibile ora)**.
 
 Flusso pratico per riprogrammare IVA o reparti:
 1. Esegui la chiusura Z (`3-001`).
@@ -244,7 +244,7 @@ Flusso pratico per riprogrammare IVA o reparti:
 | Flag di configurazione | `4-014` | no (anche a doc. aperto) | — |
 | Descrizioni contanti | `4-053` | no | `4-253` |
 | Nature di esenzione | `9-004` | no | `9-204` |
-| Intestazione documento | `3-016` | no | `3-216` |
+| Intestazione documento | `3-016` | **sì** | `3-216` |
 
 ---
 

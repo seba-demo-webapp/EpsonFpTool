@@ -4,7 +4,8 @@
 > `Tool EpsonFp/mobile/bridge.js`; UI e logica XML sono condivise con il desktop.
 > La cartella `android/` è generata: `npx cap add android`, poi `npm run android:apk`
 > (servono Node 22, JDK 21 e Android SDK). Solo HTTP: su Android i certificati
-> autofirmati della stampante vengono rifiutati.
+> autofirmati della stampante vengono rifiutati. Se sulla stampante è attivo SSL, la porta 80
+> è chiusa: per usare il tablet va disattivato.
 > Obiettivo: portare la cassa RT Epson su tablet Android come `.apk`.
 
 ## Contesto

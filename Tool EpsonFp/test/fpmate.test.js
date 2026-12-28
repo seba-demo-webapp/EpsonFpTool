@@ -48,3 +48,27 @@ test("invio HTTP con envelope SOAP e gestione errori", async () => {
   await new Promise((r) => srv.close(r));
   assert.strictEqual((await client.dailyClose(c)).code, "NETWORK_ERROR");
 });
+
+test("Scontrino Smart: 1-133 e 1-132 prima dell'apertura", () => {
+  const xml = fp.buildReceiptXml({ items, payment: "card", receipt: { mode: "digital", email: "a@b.it" } });
+  assert.match(xml, /command="1133" data="010102"/);
+  assert.strictEqual(xml.match(/command="1132" data="([^"]*)"/)[1].length, 2 + 2 + 256);
+  assert.ok(xml.indexOf("1132") < xml.indexOf("beginFiscalReceipt"));
+  assert.throws(() => fp.buildReceiptXml({ items, payment: "card", receipt: { mode: "both", email: "x" } }));
+  assert.doesNotMatch(fp.buildReceiptXml({ items, payment: "card" }), /directIO/);
+});
+
+test("risposte degli esempi ufficiali", () => {
+  const ok = fp.parseResponse(`<response success="true" code="" status="2"><addInfo>
+    <fiscalReceiptNumber>2</fiscalReceiptNumber><zRepNumber>39</zRepNumber></addInfo></response>`);
+  assert.deepStrictEqual([ok.success, ok.receiptNumber, ok.zRepNumber], [true, "2", "39"]);
+  const ko = fp.parseResponse('<response success="false" code="PRINTER ERROR" status="17"></response>');
+  assert.match(ko.message, /17: operazione impossibile ora/);
+  assert.match(fp.parseResponse('<response success="false" code="FP_NO_ANSWER" status="0"/>').message, /esito sconosciuto/);
+});
+
+test("la chiusura Z attende la trasmissione", () => {
+  const xml = fp.buildDailyCloseXml();
+  assert.match(xml, /timeout="60000"/);
+  assert.ok(fp.httpTimeout({ timeoutMs: 10000 }, xml) > 60000);
+});

@@ -27,12 +27,7 @@ function render() {
   $("total").textContent = eur(total);
 }
 
-// Senza risposta non sappiamo se la stampante ha eseguito il comando.
-function errText(res) {
-  if (res.code === "NETWORK_ERROR")
-    return "⚠️ Nessuna risposta dalla stampante: esito sconosciuto. Controlla se il documento è uscito PRIMA di riprovare.";
-  return `❌ Errore: ${res.code || "sconosciuto"} — stato: ${res.status || "n/d"}`;
-}
+const errText = (res) => "❌ " + (res.message || "Errore sconosciuto");
 
 function showMsg(text, ok) {
   const m = $("msg");
@@ -66,7 +61,7 @@ $("rows").addEventListener("click", (e) => {
   if (i !== null) { cart.splice(+i, 1); render(); }
 });
 
-$("clear").addEventListener("click", () => { cart = []; $("msg").className = "msg"; render(); });
+$("clear").addEventListener("click", () => { cart = []; resetReceipt(); $("msg").className = "msg"; render(); });
 
 // ---- Pagamento ----
 document.querySelectorAll(".pay button").forEach((b) => {
@@ -77,16 +72,32 @@ document.querySelectorAll(".pay button").forEach((b) => {
   });
 });
 
+// ---- Scontrino Smart ----
+function syncReceipt() {
+  $("rcptEmailBox").classList.toggle("hidden", $("rcptMode").value === "paper");
+}
+// L'e-mail è del singolo cliente: non deve restare per lo scontrino successivo.
+function resetReceipt() {
+  $("rcptMode").value = "paper";
+  $("rcptEmail").value = "";
+  syncReceipt();
+}
+$("rcptMode").addEventListener("change", syncReceipt);
+
 // ---- Stampa ----
 $("print").addEventListener("click", async () => {
   if (!cart.length) return showMsg("Lo scontrino è vuoto.", false);
+  const receipt = { mode: $("rcptMode").value, email: $("rcptEmail").value.trim() };
+  if (receipt.mode !== "paper" && !$("rcptEmail").checkValidity())
+    return showMsg("Inserisci l'e-mail del cliente.", false);
   $("print").disabled = true;
   showMsg("Invio alla stampante…", true);
   try {
-    const res = await window.cassa.printReceipt({ items: cart, payment });
+    const res = await window.cassa.printReceipt({ items: cart, payment, receipt });
     if (res.success) {
-      showMsg(`✅ Documento stampato${res.receiptNumber ? " (n. " + res.receiptNumber + ")" : ""}.`, true);
+      showMsg(`✅ Documento emesso${res.receiptNumber ? " (n. " + res.receiptNumber + ")" : ""}.`, true);
       cart = [];
+      resetReceipt();
       render();
     } else {
       showMsg(errText(res), false);
@@ -105,7 +116,7 @@ $("zreport").addEventListener("click", async () => {
   showMsg("Chiusura Z in corso…", true);
   try {
     const res = await window.cassa.dailyClose();
-    showMsg(res.success ? "✅ Chiusura Z eseguita." : errText(res), res.success);
+    showMsg(res.success ? `✅ Chiusura Z eseguita${res.zRepNumber ? " (n. " + res.zRepNumber + ")" : ""}.` : errText(res), res.success);
   } catch (err) {
     showMsg("❌ " + err, false);
   } finally {
@@ -268,7 +279,7 @@ $("cfgSend").addEventListener("click", async () => {
     const decoded = res.decoded ? "📖 " + res.decoded + "\n\n" : "";
     $("cfgResp").textContent = decoded + (res.raw || "(nessuna risposta)");
     if (res.success) cfgShow(res.decoded ? "✅ " + res.decoded : "✅ Comando eseguito dalla stampante.", true);
-    else cfgShow(`❌ Errore: ${res.code || "?"} — stato: ${res.status || "n/d"}`, false);
+    else cfgShow(errText(res), false);
   } catch (err) {
     cfgShow("❌ " + err, false);
   } finally {

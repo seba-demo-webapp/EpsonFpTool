@@ -23,7 +23,7 @@ function sendToPrinter(cfg, xml) {
           "Content-Type": "text/xml; charset=utf-8",
           "Content-Length": body.length,
         },
-        timeout: (cfg.timeoutMs ?? 10000) + 2000,
+        timeout: fp.httpTimeout(cfg, xml),
         rejectUnauthorized: false,
       },
       (res) => {

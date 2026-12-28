@@ -17,7 +17,7 @@ function loadConfig() {
 
 async function send(xml) {
   const cfg = loadConfig();
-  const timeout = cfg.timeoutMs + 2000;
+  const timeout = fp.httpTimeout(cfg, xml);
   try {
     const res = await CapacitorHttp.post({
       url: `http://${cfg.ip}${fp.fpmatePath(cfg)}`,
