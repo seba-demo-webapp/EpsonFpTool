@@ -218,6 +218,8 @@ const FLAGS = {
   34: "ORA LEGALE (cambio ora solare/legale)",
   57: "RT PAGAMENTI (dettaglio forme di pagamento)",
   58: "RT RESO MERCE = NdC (resi come nota di credito)",
+  62: "SIMULAZIONE (giornata chiusa; trasmette con simulazione=true)",
+  63: "MODALITÀ DEMO (giornata chiusa; non trasmette i corrispettivi)",
   59: "RT ANNULLAM. = NdC (annulli come nota di credito)",
 };
 

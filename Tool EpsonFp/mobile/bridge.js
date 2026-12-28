@@ -1,8 +1,12 @@
 // Equivalente di preload.js + main.js per Android: espone window.cassa e usa
 // CapacitorHttp (HTTP nativo, quindi niente CORS).
-import { CapacitorHttp } from "@capacitor/core";
+import { CapacitorHttp, registerPlugin } from "@capacitor/core";
 import fp from "../src/fpmate-xml.js";
 import cfgClient from "../src/config-client.js";
+import escpos from "../src/escpos.js";
+
+const RawTcp = registerPlugin("RawTcp");
+const exchange = async (req) => (await RawTcp.exchange(req)).replies;
 
 const KEY = "cassa-config";
 const DEFAULTS = { ip: "192.168.1.251", https: false, timeoutMs: 10000, operator: "1", devid: "local_printer" };
@@ -45,4 +49,9 @@ window.cassa = {
   getFlags: async () => cfgClient.FLAGS,
   buildConfig: async (kind, payload) => cfgClient.buildConfig(kind, payload),
   sendConfig: async (xml) => cfgClient.withDecoded(await send(xml), xml),
+  kitchenSend: async (printer, source) => escpos.send(exchange, printer, source),
+  kitchenPreview: async (source) => escpos.preview(source),
+  kitchenStatus: async (printer) => escpos.readStatus(exchange, printer),
+  kitchenOrder: async (printer, order) => escpos.buildOrder(printer, order),
+  kitchenExample: async (name, printer) => escpos.buildExample(name, printer),
 };

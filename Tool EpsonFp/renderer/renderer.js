@@ -56,6 +56,53 @@ $("add").addEventListener("click", () => {
   render();
 });
 
+// ---- Articoli rapidi ----
+const SAMPLE_ITEMS = [
+  ["CAFFE", 1.2, 1], ["CORNETTO", 1.5, 1], ["ACQUA", 1, 1], ["BIRRA", 4.5, 1],
+  ["MARGHERITA", 7, 2], ["LASAGNE", 9, 2], ["TIRAMISU", 5, 2], ["PROVA 1 CENT", 0.01, 1],
+].map(([description, unitPrice, department]) => ({ description, unitPrice, department }));
+const quickItems = () => config.quickItems || SAMPLE_ITEMS;
+
+function renderQuick() {
+  $("quick").innerHTML = "";
+  quickItems().forEach((q) => {
+    const b = document.createElement("button");
+    b.className = "sec";
+    b.textContent = `${q.description} ${eur(q.unitPrice)}`;
+    b.title = `Reparto ${q.department}`;
+    b.addEventListener("click", () => {
+      const same = cart.find((it) =>
+        it.description === q.description && it.unitPrice === q.unitPrice && it.department === q.department);
+      if (same) same.quantity++;
+      else cart.push({ ...q, quantity: 1 });
+      $("msg").className = "msg";
+      render();
+    });
+    $("quick").appendChild(b);
+  });
+}
+
+$("quickEdit").addEventListener("click", () => {
+  $("quickTxt").value = quickItems().map((q) => `${q.description}; ${q.unitPrice.toFixed(2)}; ${q.department}`).join("\n");
+  $("quickBox").classList.toggle("hidden");
+});
+
+$("quickSave").addEventListener("click", async () => {
+  const items = [];
+  for (const line of $("quickTxt").value.split("\n").filter((l) => l.trim())) {
+    const [d, p, r] = line.split(";").map((x) => x.trim());
+    const unitPrice = Number((p || "").replace(",", "."));
+    const department = Number(r || 1);
+    if (!d || !(unitPrice > 0) || !Number.isInteger(department) || department < 1 || department > 99)
+      return showMsg(`Articolo rapido non valido: «${line.trim()}»`, false);
+    items.push({ description: d.toUpperCase(), unitPrice, department });
+  }
+  await window.cassa.setConfig({ ...config, quickItems: items.length ? items : undefined });
+  await loadCfg();
+  $("quickBox").classList.add("hidden");
+  showMsg("✅ Articoli rapidi salvati.", true);
+});
+
 $("desc").addEventListener("keydown", (e) => { if (e.key === "Enter") $("price").focus(); });
 $("price").addEventListener("keydown", (e) => { if (e.key === "Enter") $("add").click(); });
 
@@ -239,6 +286,8 @@ async function loadCfg() {
   const cfg = await window.cassa.getConfig();
   config = cfg;
   selectKind($("payKind").value);
+  renderQuick();
+  renderPrinters();
   $("ip").value = cfg.ip || "";
   $("operator").value = cfg.operator || "1";
   $("timeout").value = cfg.timeoutMs || 10000;
@@ -280,6 +329,7 @@ document.querySelectorAll(".tab").forEach((t) => {
     const v = t.getAttribute("data-view");
     $("view-cassa").classList.toggle("hidden", v !== "cassa");
     $("view-config").classList.toggle("hidden", v !== "config");
+    $("view-kitchen").classList.toggle("hidden", v !== "kitchen");
   });
 });
 
@@ -426,3 +476,238 @@ $("payNames").addEventListener("click", async () => {
     btn.disabled = false;
   }
 });
+
+// ===================== COMANDE (ESC/POS) =====================
+const DEFAULT_PRINTERS = [{ name: "Cucina", ip: "", port: 9100, departments: "", columns: 42 }];
+const printers = () => config.printers || DEFAULT_PRINTERS;
+const PRINTER_FIELDS = [["name", "Nome"], ["ip", "Indirizzo IP"], ["port", "Porta"], ["departments", "Reparti (vuoto = tutti)"], ["columns", "Colonne"]];
+const ESC_KINDS = {
+  order: "Comanda dallo scontrino", test: "Prova stampa", styles: "Stili di testo", chars: "Accenti ed euro",
+  codes: "Codice a barre e QR", columns: "Righello colonne", drawer: "Apri cassetto",
+};
+const templates = () => config.templates || {};
+
+function renderKinds(selected = "order") {
+  $("escKind").innerHTML = "";
+  Object.entries(ESC_KINDS).forEach(([k, name]) => $("escKind").add(new Option(name, k)));
+  Object.keys(templates()).forEach((name) => $("escKind").add(new Option("★ " + name, "tpl:" + name)));
+  $("escKind").value = selected;
+}
+
+// Comandi inseribili nel punto del cursore.
+const PALETTE = [
+  ["Testo", '"TESTO" 0A'], ["Riga vuota", "0A"], ["Reset", "1B 40 ; ESC @"],
+  ["Sinistra", "1B 61 00 ; ESC a 0"], ["Centro", "1B 61 01 ; ESC a 1"], ["Destra", "1B 61 02 ; ESC a 2"],
+  ["Grassetto sì", "1B 45 01 ; ESC E 1"], ["Grassetto no", "1B 45 00 ; ESC E 0"],
+  ["Sottol. sì", "1B 2D 01 ; ESC - 1"], ["Sottol. no", "1B 2D 00 ; ESC - 0"],
+  ["Negativo sì", "1D 42 01 ; GS B 1"], ["Negativo no", "1D 42 00 ; GS B 0"],
+  ["Normale", "1D 21 00 ; GS ! 1x1"], ["Doppio", "1D 21 11 ; GS ! 2x2"],
+  ["Taglio", "1D 56 42 00 ; GS V 66 0"],
+];
+PALETTE.forEach(([name, code]) => {
+  const b = document.createElement("button");
+  b.className = "sec";
+  b.textContent = name;
+  b.addEventListener("click", () => {
+    const t = $("escSrc");
+    // Inserisce una riga intera dopo quella del cursore.
+    const at = t.value.indexOf("\n", t.selectionEnd);
+    const pos = at < 0 ? t.value.length : at;
+    const add = (pos && t.value[pos - 1] !== "\n" ? "\n" : "") + code;
+    t.setRangeText(add, pos, pos, "end");
+    renderPreview();
+  });
+  $("escPalette").appendChild(b);
+});
+
+async function renderPreview() {
+  const source = $("escSrc").value;
+  let rows;
+  try {
+    rows = await window.cassa.kitchenPreview(source);
+  } catch (err) {
+    rows = [{ align: 0, note: "⚠️ " + errMsg(err) }];
+  }
+  if (source !== $("escSrc").value) return; // nel frattempo il testo è cambiato
+  const paper = $("escPaper");
+  paper.innerHTML = "";
+  const prn = printers()[+$("escPrn").value];
+  paper.style.width = `calc(${(prn && prn.columns) || 42}ch + 24px)`;
+  rows.forEach((r) => {
+    const line = document.createElement("div");
+    line.style.textAlign = ["left", "center", "right"][r.align] || "left";
+    if (r.note) {
+      line.className = "note";
+      line.textContent = r.note;
+    } else r.spans.forEach((s) => {
+      const el = document.createElement("span");
+      el.textContent = s.text;
+      el.style.fontWeight = s.bold ? "700" : "400";
+      if (s.underline) el.style.textDecoration = "underline";
+      if (s.invert) { el.style.background = "#000"; el.style.color = "#fff"; }
+      el.style.fontSize = s.w + "em";
+      if (s.h !== s.w) { el.style.transform = `scaleY(${s.h / s.w})`; el.style.lineHeight = 1.35 * s.h / s.w; }
+      line.appendChild(el);
+    });
+    paper.appendChild(line);
+  });
+}
+$("escSrc").addEventListener("input", renderPreview);
+$("escPrn").addEventListener("change", renderPreview);
+
+$("tplSave").addEventListener("click", () => escRun($("tplSave"), escShow, async () => {
+  if (!$("escSrc").value.trim()) throw new Error("Non c'è nulla da salvare");
+  const name = $("tplName").value.trim();
+  if (!name) throw new Error("Scrivi il nome del modello");
+  if (templates()[name] !== undefined && !confirm(`Sostituire il modello «${name}»?`)) return;
+  await window.cassa.setConfig({ ...config, templates: { ...templates(), [name]: $("escSrc").value } });
+  await loadCfg();
+  renderKinds("tpl:" + name);
+  escShow("✅ Modello salvato.", true);
+}));
+
+$("tplDel").addEventListener("click", () => escRun($("tplDel"), escShow, async () => {
+  const kind = $("escKind").value;
+  if (!kind.startsWith("tpl:")) throw new Error("Scegli in «Contenuto» un modello con la ★");
+  if (!confirm(`Eliminare il modello «${kind.slice(4)}»?`)) return;
+  const rest = { ...templates() };
+  delete rest[kind.slice(4)];
+  await window.cassa.setConfig({ ...config, templates: rest });
+  await loadCfg();
+  escShow("✅ Modello eliminato.", true);
+}));
+
+function escShow(text, ok) {
+  $("escMsg").textContent = text;
+  $("escMsg").className = "msg " + (ok ? "ok" : "err");
+}
+
+function addPrinterRow(p) {
+  const box = document.createElement("div");
+  box.className = "printer";
+  const row = document.createElement("div");
+  row.className = "row";
+  row.style.flexWrap = "wrap";
+  PRINTER_FIELDS.forEach(([key, title]) => {
+    const cell = document.createElement("div");
+    cell.style.minWidth = "110px";
+    const label = document.createElement("label");
+    label.textContent = title;
+    const input = document.createElement("input");
+    input.dataset.key = key;
+    input.value = p[key] ?? "";
+    cell.append(label, input);
+    row.appendChild(cell);
+  });
+  const del = document.createElement("button");
+  del.className = "danger";
+  del.textContent = "Togli";
+  del.style.marginTop = "8px";
+  del.addEventListener("click", () => box.remove());
+  box.append(row, del);
+  $("printers").appendChild(box);
+}
+
+function renderPrinters() {
+  renderKinds();
+  $("printers").innerHTML = "";
+  $("escPrn").innerHTML = "";
+  printers().forEach((p, i) => {
+    addPrinterRow(p);
+    $("escPrn").add(new Option(`${p.name} (${p.ip || "IP mancante"})`, i));
+  });
+}
+
+$("prnAdd").addEventListener("click", () => addPrinterRow({ name: "Bar", ip: "", port: 9100, departments: "", columns: 42 }));
+
+$("prnSave").addEventListener("click", async () => {
+  const list = [...document.querySelectorAll(".printer")].map((box) => {
+    const p = {};
+    box.querySelectorAll("input").forEach((i) => { p[i.dataset.key] = i.value.trim(); });
+    return { ...p, name: p.name || "Comande", port: parseInt(p.port, 10) || 9100, columns: parseInt(p.columns, 10) || 42 };
+  });
+  await window.cassa.setConfig({ ...config, printers: list });
+  await loadCfg();
+  escShow("✅ Stampanti salvate.", true);
+});
+
+function itemsFor(p) {
+  const deps = String(p.departments || "").split(/\D+/).filter(Boolean).map(Number);
+  return deps.length ? cart.filter((it) => deps.includes(it.department)) : cart;
+}
+
+const orderFor = (items) => ({
+  ref: $("ordRef").value.trim(), note: $("ordNote").value.trim(), items,
+  time: new Date().toLocaleString("it-IT", { dateStyle: "short", timeStyle: "short" }).replace(",", ""),
+});
+
+// Esegue un'azione su una stampante tenendo spento il pulsante.
+async function escRun(btn, show, action) {
+  btn.disabled = true;
+  try {
+    await action();
+  } catch (err) {
+    show("❌ " + errMsg(err), false);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+const selectedPrinter = () => {
+  const p = printers()[+$("escPrn").value];
+  if (!p) throw new Error("Aggiungi e salva una stampante");
+  return p;
+};
+
+$("escBuild").addEventListener("click", () => escRun($("escBuild"), escShow, async () => {
+  const p = selectedPrinter();
+  const kind = $("escKind").value;
+  if (kind === "order") {
+    const items = itemsFor(p);
+    if (!items.length) throw new Error("Nessun articolo per questa stampante: aggiungine in Cassa");
+    $("escSrc").value = await window.cassa.kitchenOrder(p, orderFor(items));
+  } else if (kind.startsWith("tpl:")) $("escSrc").value = templates()[kind.slice(4)];
+  else $("escSrc").value = await window.cassa.kitchenExample(kind, p);
+  await renderPreview();
+  escShow("✏️ Comandi generati. Modificali se vuoi, poi premi «Invia».", true);
+}));
+
+function describeStatus(s) {
+  const byte = (b, i) => `DLE EOT ${i + 1}: ` + (b === null ? "nessuna risposta" : `${b.toString(16).toUpperCase().padStart(2, "0")}  (${b.toString(2).padStart(8, "0")})`);
+  return s.raw.map(byte).join("\n");
+}
+
+$("escStatus").addEventListener("click", () => escRun($("escStatus"), escShow, async () => {
+  escShow("Lettura stato…", true);
+  const s = await window.cassa.kitchenStatus(selectedPrinter());
+  $("escResp").textContent = describeStatus(s);
+  if (!s.known) escShow("Collegata, ma non risponde ai comandi di stato.", false);
+  else if (s.problems.length) escShow("❌ " + s.problems.join(", "), false);
+  else escShow("✅ Pronta" + (s.warnings.length ? ": " + s.warnings.join(", ") : "."), true);
+}));
+
+$("escSend").addEventListener("click", () => escRun($("escSend"), escShow, async () => {
+  escShow("Invio…", true);
+  const r = await window.cassa.kitchenSend(selectedPrinter(), $("escSrc").value);
+  $("escResp").textContent = (r.bytes ? `${r.bytes} byte inviati\n` : "") + (r.status ? describeStatus(r.status) : "");
+  escShow((r.success && r.confirmed ? "✅ " : r.success ? "⚠️ " : "❌ ") + r.message, r.success);
+}));
+
+// Dalla cassa: ogni stampante riceve i suoi articoli; lo scontrino resta aperto.
+$("orderSend").addEventListener("click", () => escRun($("orderSend"), showMsg, async () => {
+  if (!cart.length) throw new Error("Lo scontrino è vuoto.");
+  const jobs = printers().map((p) => ({ p, items: itemsFor(p) })).filter((j) => j.items.length);
+  if (!jobs.length) throw new Error("Nessuna stampante comande per questi reparti.");
+  showMsg("Invio comanda…", true);
+  const results = await Promise.all(jobs.map(async ({ p, items }) => {
+    try {
+      const r = await window.cassa.kitchenSend(p, await window.cassa.kitchenOrder(p, orderFor(items)));
+      return { ok: r.success, text: `${p.name}: ${r.message}` };
+    } catch (err) {
+      return { ok: false, text: `${p.name}: ${errMsg(err)}` };
+    }
+  }));
+  const orphans = cart.filter((it) => !jobs.some((j) => j.items.includes(it)));
+  if (orphans.length) results.push({ ok: false, text: "Senza stampante: " + orphans.map((it) => it.description).join(", ") });
+  showMsg(results.map((r) => (r.ok ? "✅ " : "❌ ") + r.text).join("  "), results.every((r) => r.ok));
+}));

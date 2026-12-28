@@ -9,3 +9,8 @@ if (!xml.includes("usesCleartextTraffic")) {
   if (out === xml) throw new Error("AndroidManifest.xml: <application> non trovato");
   fs.writeFileSync(file, out);
 }
+
+// Plugin nativo per le stampanti comande (TCP 9100).
+const src = path.join(__dirname, "../mobile/android");
+const dst = path.join(__dirname, "../android/app/src/main/java/it/rtepson/cassa");
+fs.cpSync(src, dst, { recursive: true });
