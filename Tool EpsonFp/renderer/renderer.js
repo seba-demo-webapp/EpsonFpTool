@@ -477,7 +477,7 @@ $("payNames").addEventListener("click", async () => {
   }
 });
 
-// ===================== COMANDE (ESC/POS) =====================
+// ===================== COMANDE (ESC/POS ed ePOS-Print XML) =====================
 const DEFAULT_PRINTERS = [{ name: "Cucina", ip: "", port: 9100, departments: "", columns: 48 }];
 const printers = () => config.printers || DEFAULT_PRINTERS;
 const PRINTER_FIELDS = [["name", "Nome"], ["ip", "Indirizzo IP"], ["port", "Porta"], ["departments", "Reparti (vuoto = tutti)"], ["columns", "Colonne"]];
@@ -490,13 +490,23 @@ const ESC_KINDS = {
   cut66n: "Taglio: GS V 66 con avanzamento extra", cut98: "Taglio: GS V 98 prenotato",
   cut104: "Taglio: GS V 104 e riavvolge", cutm: "Taglio: ESC m obsoleto", cuti: "Taglio: ESC i obsoleto",
 };
+const EPOS_KINDS = {
+  order: "Comanda dallo scontrino", test: "Prova stampa", styles: "Stili di testo", chars: "Accenti ed euro",
+  codes: "Codice a barre e QR", columns: "Righello colonne", drawer: "Apri cassetto",
+  cuts: "Tagli: confronto (2 scontrini)", cutfeed: "Taglio: feed (avanza e taglia)",
+  cutnofeed: "Taglio: no_feed senza avanzamento", cutreserve: "Taglio: reserve (prenotato)",
+  command: "ESC/POS dentro l'XML", error: "Errore voluto (SchemaError)",
+};
+const isEpos = () => $("escProto").value === "epos";
+const isXml = (source) => /^\s*</.test(source);
 const templates = () => config.templates || {};
 
 function renderKinds(selected = "order") {
   $("escKind").innerHTML = "";
-  Object.entries(ESC_KINDS).forEach(([k, name]) => $("escKind").add(new Option(name, k)));
-  Object.keys(templates()).forEach((name) => $("escKind").add(new Option("★ " + name, "tpl:" + name)));
+  Object.entries(isEpos() ? EPOS_KINDS : ESC_KINDS).forEach(([k, name]) => $("escKind").add(new Option(name, k)));
+  Object.keys(templates()).filter((name) => isXml(templates()[name]) === isEpos()).forEach((name) => $("escKind").add(new Option("★ " + name, "tpl:" + name)));
   $("escKind").value = selected;
+  if ($("escKind").selectedIndex < 0) $("escKind").value = "order";
 }
 
 // Comandi inseribili nel punto del cursore.
@@ -510,27 +520,67 @@ const PALETTE = [
   ["Avanza", "1B 64 04 ; ESC d 4"],
   ["Taglio parziale", "1D 56 42 00 ; GS V 66 0"], ["Taglio totale", "1D 56 41 00 ; GS V 65 0"],
 ];
-PALETTE.forEach(([name, code]) => {
-  const b = document.createElement("button");
-  b.className = "sec";
-  b.textContent = name;
-  b.addEventListener("click", () => {
-    const t = $("escSrc");
-    // Inserisce una riga intera dopo quella del cursore.
-    const at = t.value.indexOf("\n", t.selectionEnd);
-    const pos = at < 0 ? t.value.length : at;
-    const add = (pos && t.value[pos - 1] !== "\n" ? "\n" : "") + code;
-    t.setRangeText(add, pos, pos, "end");
-    renderPreview();
+const EPOS_PALETTE = [
+  ["Testo", "<text>TESTO&#10;</text>"], ["Riga vuota", '<feed line="1" />'],
+  ["Sinistra", '<text align="left" />'], ["Centro", '<text align="center" />'], ["Destra", '<text align="right" />'],
+  ["Grassetto sì", '<text em="true" />'], ["Grassetto no", '<text em="false" />'],
+  ["Sottol. sì", '<text ul="true" />'], ["Sottol. no", '<text ul="false" />'],
+  ["Negativo sì", '<text reverse="true" />'], ["Negativo no", '<text reverse="false" />'],
+  ["Normale", '<text width="1" height="1" />'], ["Doppio", '<text width="2" height="2" />'],
+  ["Avanza", '<feed line="4" />'], ["Avanza e taglia", '<cut type="feed" />'], ["Taglia subito", '<cut type="no_feed" />'],
+];
+
+function insertCommand(code) {
+  const t = $("escSrc");
+  if (isEpos() && !t.value.trim())
+    t.value = '<epos-print xmlns="http://www.epson-pos.com/schemas/2011/03/epos-print">\n</epos-print>';
+  // Inserisce una riga intera dopo quella del cursore.
+  const at = t.value.indexOf("\n", t.selectionEnd);
+  let pos = at < 0 ? t.value.length : at;
+  if (isEpos()) { // sempre dentro <epos-print>
+    const end = t.value.lastIndexOf("</epos-print>");
+    if (end > 0) pos = Math.min(pos, t.value.slice(0, end).trimEnd().length);
+    code = "  " + code;
+  }
+  const add = (pos && t.value[pos - 1] !== "\n" ? "\n" : "") + code;
+  t.setRangeText(add, pos, pos, "end");
+  renderPreview();
+}
+
+const PLACEHOLDER = {
+  escpos: "Premi «Genera», oppure scrivi: byte esadecimali, \"testo\" tra virgolette, ; commento",
+  epos: "Premi «Genera», oppure scrivi un documento <epos-print>",
+};
+function renderProto() {
+  $("escSrc").placeholder = PLACEHOLDER[$("escProto").value];
+  $("escPalette").innerHTML = "";
+  (isEpos() ? EPOS_PALETTE : PALETTE).forEach(([name, code]) => {
+    const b = document.createElement("button");
+    b.className = "sec";
+    b.textContent = name;
+    b.addEventListener("click", () => insertCommand(code));
+    $("escPalette").appendChild(b);
   });
-  $("escPalette").appendChild(b);
+}
+renderProto();
+
+// Ogni protocollo conserva il proprio testo.
+const drafts = { escpos: "", epos: "" };
+$("escProto").addEventListener("change", () => {
+  drafts[isEpos() ? "escpos" : "epos"] = $("escSrc").value;
+  $("escSrc").value = drafts[$("escProto").value];
+  renderKinds($("escKind").value);
+  renderProto();
+  renderPreview();
+  $("escMsg").className = "msg";
+  $("escResp").textContent = "—";
 });
 
 async function renderPreview() {
   const source = $("escSrc").value;
   let rows;
   try {
-    rows = await window.cassa.kitchenPreview(source);
+    rows = source.trim() ? await window.cassa.kitchenPreview(source) : [];
   } catch (err) {
     rows = [{ align: 0, note: "⚠️ " + errMsg(err) }];
   }
@@ -671,21 +721,24 @@ $("escBuild").addEventListener("click", () => escRun($("escBuild"), escShow, asy
   if (kind === "order") {
     const items = itemsFor(p);
     if (!items.length) throw new Error("Nessun articolo per questa stampante: aggiungine in Cassa");
-    $("escSrc").value = await window.cassa.kitchenOrder(p, orderFor(items));
+    $("escSrc").value = await window.cassa.kitchenOrder(p, orderFor(items), $("escProto").value);
   } else if (kind.startsWith("tpl:")) $("escSrc").value = templates()[kind.slice(4)];
-  else $("escSrc").value = await window.cassa.kitchenExample(kind, p);
+  else $("escSrc").value = await window.cassa.kitchenExample(kind, p, $("escProto").value);
   await renderPreview();
   escShow("✏️ Comandi generati. Modificali se vuoi, poi premi «Invia».", true);
 }));
 
+const eposLog = (r) => [r.status && r.status.text, "→ RICHIESTA\n" + r.request, "← RISPOSTA\n" + (r.raw || "nessuna")].filter(Boolean).join("\n\n");
+
 function describeStatus(s) {
+  if (s.request) return eposLog({ status: s, request: s.request, raw: s.raw });
   const byte = (b, i) => `DLE EOT ${i + 1}: ` + (b === null ? "nessuna risposta" : `${b.toString(16).toUpperCase().padStart(2, "0")}  (${b.toString(2).padStart(8, "0")})`);
   return s.raw.map(byte).join("\n");
 }
 
 $("escStatus").addEventListener("click", () => escRun($("escStatus"), escShow, async () => {
   escShow("Lettura stato…", true);
-  const s = await window.cassa.kitchenStatus(selectedPrinter());
+  const s = await window.cassa.kitchenStatus(selectedPrinter(), $("escProto").value);
   $("escResp").textContent = describeStatus(s);
   if (!s.known) escShow("Collegata, ma non risponde ai comandi di stato.", false);
   else if (s.problems.length) escShow("❌ " + s.problems.join(", "), false);
@@ -694,8 +747,10 @@ $("escStatus").addEventListener("click", () => escRun($("escStatus"), escShow, a
 
 $("escSend").addEventListener("click", () => escRun($("escSend"), escShow, async () => {
   escShow("Invio…", true);
+  if ($("escSrc").value.trim() && isXml($("escSrc").value) !== isEpos())
+    throw new Error("Il testo non è del protocollo scelto: premi «Genera»");
   const r = await window.cassa.kitchenSend(selectedPrinter(), $("escSrc").value);
-  $("escResp").textContent = (r.bytes ? `${r.bytes} byte inviati\n` : "") + (r.status ? describeStatus(r.status) : "");
+  $("escResp").textContent = r.request ? eposLog(r) : (r.bytes ? `${r.bytes} byte inviati\n` : "") + (r.status ? describeStatus(r.status) : "");
   escShow((r.success && r.confirmed ? "✅ " : r.success ? "⚠️ " : "❌ ") + r.message, r.success);
 }));
 

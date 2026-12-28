@@ -324,7 +324,7 @@
 <div class="wrap hidden" id="view-kitchen">
   <div>
     <div class="card">
-      <h2>Stampanti comande (ESC/POS, TCP 9100)</h2>
+      <h2>Stampanti comande</h2>
       <div id="printers"></div>
       <div class="row">
         <button class="sec" id="prnAdd">+ Aggiungi stampante</button>
@@ -341,7 +341,12 @@
   </div>
   <div>
     <div class="card">
-      <h2>Comandi ESC/POS</h2>
+      <h2>Comandi di stampa</h2>
+      <label>Protocollo</label>
+      <select id="escProto">
+        <option value="escpos">ESC/POS (TCP 9100)</option>
+        <option value="epos">ePOS-Print XML (HTTP, porta 80)</option>
+      </select>
       <div class="row">
         <div><label>Stampante</label><select id="escPrn"></select></div>
         <div><label>Contenuto</label><select id="escKind"></select></div>
@@ -350,7 +355,7 @@
         <button class="sec" id="escBuild">Genera</button>
         <button class="sec" id="escStatus">Leggi stato</button>
       </div>
-      <textarea id="escSrc" style="min-height:260px" spellcheck="false" placeholder="Premi «Genera», oppure scrivi: byte esadecimali, &quot;testo&quot; tra virgolette, ; commento"></textarea>
+      <textarea id="escSrc" style="min-height:260px" spellcheck="false" ></textarea>
       <div class="quick" id="escPalette" style="margin:10px 0 0"></div>
       <button id="escSend" style="width:100%;margin-top:10px;padding:13px">Invia alla stampante comande</button>
       <div class="msg" id="escMsg"></div>
@@ -361,7 +366,7 @@
         <button class="sec" id="tplSave">Salva modello</button>
         <button class="sec" id="tplDel">Elimina scelto</button>
       </div>
-      <div class="sub-h">Risposta</div>
+      <div class="sub-h" id="escRespH">Risposta</div>
       <pre class="resp" id="escResp">—</pre>
     </div>
   </div>

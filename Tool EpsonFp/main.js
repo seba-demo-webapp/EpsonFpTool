@@ -3,8 +3,7 @@ const path = require("path");
 const fs = require("fs");
 const fpmate = require("./src/fpmate-client");
 const cfgClient = require("./src/config-client");
-const escpos = require("./src/escpos");
-const { exchange } = require("./src/tcp");
+const kitchen = require("./src/kitchen")({ exchange: require("./src/tcp").exchange, post: require("./src/http-post") });
 
 const CONFIG_PATH = path.join(app.getPath("userData"), "config.json");
 
@@ -81,9 +80,6 @@ ipcMain.handle("cfg:send", async (_e, xml) => {
   return cfgClient.withDecoded(res, xml);
 });
 
-// ---- Stampanti comande (ESC/POS su TCP 9100) ----
-ipcMain.handle("kitchen:send", (_e, { printer, source }) => escpos.send(exchange, printer, source));
-ipcMain.handle("kitchen:status", (_e, printer) => escpos.readStatus(exchange, printer));
-ipcMain.handle("kitchen:order", (_e, { printer, order }) => escpos.buildOrder(printer, order));
-ipcMain.handle("kitchen:example", (_e, { name, printer }) => escpos.buildExample(name, printer));
-ipcMain.handle("kitchen:preview", (_e, source) => escpos.preview(source));
+// ---- Stampanti comande (ESC/POS su TCP 9100, ePOS-Print XML su HTTP) ----
+for (const name of ["send", "status", "order", "example", "preview"])
+  ipcMain.handle("kitchen:" + name, (_e, args) => kitchen[name](...args));

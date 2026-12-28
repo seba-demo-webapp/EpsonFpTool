@@ -288,4 +288,4 @@ async function send(exchange, printer, source) {
   };
 }
 
-module.exports = { parse, buildOrder, buildExample, preview, decodeStatus, readStatus, send, EXAMPLES };
+module.exports = { wrap, now, parse, buildOrder, buildExample, preview, decodeStatus, readStatus, send, EXAMPLES };

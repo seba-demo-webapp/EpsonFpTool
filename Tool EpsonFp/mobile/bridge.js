@@ -3,10 +3,20 @@
 import { CapacitorHttp, registerPlugin } from "@capacitor/core";
 import fp from "../src/fpmate-xml.js";
 import cfgClient from "../src/config-client.js";
-import escpos from "../src/escpos.js";
+import createKitchen from "../src/kitchen.js";
 
 const RawTcp = registerPlugin("RawTcp");
 const exchange = async (req) => (await RawTcp.exchange(req)).replies;
+
+const post = async ({ host, port, path, headers, body, timeoutMs }) => {
+  const res = await CapacitorHttp.post({
+    url: `http://${host}${port === 80 ? "" : ":" + port}${path}`,
+    headers, data: body, responseType: "text", disableRedirects: true,
+    connectTimeout: timeoutMs, readTimeout: timeoutMs,
+  });
+  return { status: res.status, body: String(res.data ?? "") };
+};
+const kitchen = createKitchen({ exchange, post });
 
 const KEY = "cassa-config";
 const DEFAULTS = { ip: "192.168.1.251", https: false, timeoutMs: 10000, operator: "1", devid: "local_printer" };
@@ -49,9 +59,9 @@ window.cassa = {
   getFlags: async () => cfgClient.FLAGS,
   buildConfig: async (kind, payload) => cfgClient.buildConfig(kind, payload),
   sendConfig: async (xml) => cfgClient.withDecoded(await send(xml), xml),
-  kitchenSend: async (printer, source) => escpos.send(exchange, printer, source),
-  kitchenPreview: async (source) => escpos.preview(source),
-  kitchenStatus: async (printer) => escpos.readStatus(exchange, printer),
-  kitchenOrder: async (printer, order) => escpos.buildOrder(printer, order),
-  kitchenExample: async (name, printer) => escpos.buildExample(name, printer),
+  kitchenSend: kitchen.send,
+  kitchenPreview: kitchen.preview,
+  kitchenStatus: kitchen.status,
+  kitchenOrder: kitchen.order,
+  kitchenExample: kitchen.example,
 };
