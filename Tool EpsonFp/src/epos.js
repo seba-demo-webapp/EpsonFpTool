@@ -27,13 +27,20 @@ const INIT = [set('lang="it"')];
 /** Stessa comanda di escpos.buildOrder: anche qui solo gli attributi che cambiano. */
 function buildOrder(printer, order) {
   const names = ["left", "center", "right"];
-  let last = { align: 0, bold: false, invert: false, w: 1, h: 1 };
-  return doc([...INIT, ...layoutOrder(printer, order).map((r) => {
+  let last = { align: 0, bold: false, underline: false, invert: false, w: 1, h: 1 };
+  return doc([...INIT, ...layoutOrder(printer, order).flatMap((r) => {
     if (r.cut) return CUT;
+    if (r.qr) {
+      const move = r.align !== last.align ? [set(`align="${names[r.align]}"`)] : [];
+      last = { ...last, align: r.align };
+      // Nei simboli \\ è il carattere di escape.
+      return [...move, `<symbol type="qrcode_model_2" level="level_m" width="6">${esc(r.qr.replace(/\\/g, "\\\\"))}</symbol>`, '<feed line="1" />'];
+    }
     const attrs = [
       r.align !== last.align && `align="${names[r.align]}"`,
       (r.w !== last.w || r.h !== last.h) && `width="${r.w}" height="${r.h}"`,
       r.bold !== last.bold && `em="${r.bold}"`,
+      r.underline !== last.underline && `ul="${r.underline}"`,
       r.invert !== last.invert && `reverse="${r.invert}"`,
     ].filter(Boolean).join(" ");
     last = r;

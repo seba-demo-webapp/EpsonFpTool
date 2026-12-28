@@ -5,6 +5,7 @@ const $ = (id) => document.getElementById(id);
 let cart = [];
 let payments = []; // pagamenti parziali già aggiunti
 let config = {};
+let presets; // disposizioni di fabbrica della comanda
 
 const eur = (n) =>
   "€ " + Number(n).toFixed(2).replace(".", ",");
@@ -284,6 +285,7 @@ $("zreport").addEventListener("click", async () => {
 // ---- Configurazione ----
 async function loadCfg() {
   const cfg = await window.cassa.getConfig();
+  presets = presets || await window.cassa.kitchenLayouts();
   config = cfg;
   selectKind($("payKind").value);
   renderQuick();
@@ -330,6 +332,9 @@ document.querySelectorAll(".tab").forEach((t) => {
     $("view-cassa").classList.toggle("hidden", v !== "cassa");
     $("view-config").classList.toggle("hidden", v !== "config");
     $("view-kitchen").classList.toggle("hidden", v !== "kitchen");
+    $("view-creator").classList.toggle("hidden", v !== "creator");
+    if (v === "creator") renderCreatorPreview();
+    if (v === "kitchen") renderPreview();
   });
 });
 
@@ -589,10 +594,22 @@ async function renderPreview() {
     rows = [{ align: 0, note: "⚠️ " + errMsg(err) }];
   }
   if (source !== $("escSrc").value) return; // nel frattempo il testo è cambiato
-  const paper = $("escPaper");
+  drawPaper($("escPaper"), rows, printers()[+$("escPrn").value]);
+}
+
+function drawPaper(paper, rows, prn) {
   paper.innerHTML = "";
-  const prn = printers()[+$("escPrn").value];
-  paper.style.width = `calc(${(prn && prn.columns) || 48}ch + 24px)`;
+  const cols = (prn && prn.columns) || 48;
+  // Il carattere si riduce finché ci stanno tutte le colonne della stampante.
+  paper.style.fontSize = "13px";
+  const probe = document.createElement("span");
+  probe.textContent = "0".repeat(100);
+  paper.appendChild(probe);
+  const charWidth = probe.getBoundingClientRect().width / 100;
+  probe.remove();
+  const room = paper.parentElement.clientWidth - 2 * parseFloat(getComputedStyle(paper.parentElement).paddingLeft) - 26;
+  if (charWidth && room > 0) paper.style.fontSize = Math.min(13, (13 * room) / (cols * charWidth)) + "px";
+  paper.style.width = `calc(${cols}ch + 26px)`;
   rows.forEach((r) => {
     const line = document.createElement("div");
     line.style.textAlign = ["left", "center", "right"][r.align] || "left";
@@ -678,11 +695,16 @@ function addPrinterRow(p) {
 function renderPrinters() {
   renderKinds();
   renderDishes();
+  renderLayouts();
+  renderBlocks();
+  renderCustom();
   $("printers").innerHTML = "";
   $("escPrn").innerHTML = "";
+  $("crePrn").innerHTML = "";
   printers().forEach((p, i) => {
     addPrinterRow(p);
     $("escPrn").add(new Option(`${p.name} (${p.ip || "IP mancante"})`, i));
+    $("crePrn").add(new Option(`${p.name} (${p.ip || "IP mancante"})`, i));
   });
 }
 
@@ -723,9 +745,19 @@ SEGUE SECONDI
 SEGUE DOLCI
 2 TIRAMISU
 1 PANNA COTTA AI FRUTTI DI BOSCO`;
-const ORDER_FIELDS = { ref: "ordRef", covers: "ordCovers", waiter: "ordWaiter", number: "ordNumber", text: "ordText", note: "ordNote", size: "ordSize", split: "ordSplit" };
-const composerState = () => Object.fromEntries(Object.entries(ORDER_FIELDS).map(([k, id]) => [k, $(id).value]));
-const setComposer = (o) => Object.entries(ORDER_FIELDS).forEach(([k, id]) => { if (o[k] !== undefined) $(id).value = o[k]; });
+const ORDER_FIELDS = { ref: "ordRef", covers: "ordCovers", waiter: "ordWaiter", number: "ordNumber", text: "ordText", note: "ordNote", split: "ordSplit" };
+const composerState = () => ({
+  ...Object.fromEntries(Object.entries(ORDER_FIELDS).map(([k, id]) => [k, $(id).value])),
+  blocks: copy(blocks()), custom: { ...customValues },
+});
+function setComposer(o) {
+  Object.entries(ORDER_FIELDS).forEach(([k, id]) => { if (o[k] !== undefined) $(id).value = o[k]; });
+  Object.assign(customValues, o.custom);
+  // Il modello porta con sé la disposizione: non sostituirne una modificata e non salvata senza chiedere.
+  if (o.blocks && !same(o.blocks, blocks()) && (isSavedLayout() ||
+      confirm("Il modello usa un'altra disposizione. Sostituire quella attuale, che non hai salvato?"))) setBlocks(copy(o.blocks));
+  renderCustom();
+}
 $("ordText").value = SAMPLE_ORDER;
 
 // Ultimo testo generato dal compositore: se è ancora quello, segue le modifiche.
@@ -735,6 +767,7 @@ const isComposed = () => composedSrc !== null && $("escSrc").value === composedS
 let composeTimer;
 const followsComposer = () => $("escKind").value === "menu" && (!$("escSrc").value.trim() || isComposed());
 function composerChanged() {
+  renderCreatorPreview();
   clearTimeout(composeTimer);
   composeTimer = setTimeout(async () => {
     if (!followsComposer()) return; // i comandi modificati a mano non si toccano
@@ -795,7 +828,7 @@ $("ordCart").addEventListener("click", () => {
 const orderFor = (items) => ({
   ref: $("ordRef").value.trim(), note: $("ordNote").value.trim(), items,
   covers: $("ordCovers").value.trim(), waiter: $("ordWaiter").value.trim(), number: $("ordNumber").value.trim(),
-  layout: { size: $("ordSize").value, split: !!$("ordSplit").value },
+  split: !!$("ordSplit").value, blocks: blocks(), custom: { ...customValues },
   time: new Date().toLocaleString("it-IT", { dateStyle: "short", timeStyle: "short" }).replace(",", ""),
 });
 
@@ -887,4 +920,284 @@ $("orderSend").addEventListener("click", () => escRun($("orderSend"), showMsg, a
   const orphans = cart.filter((it) => !jobs.some((j) => j.items.includes(it)));
   if (orphans.length) results.push({ ok: false, text: "Senza stampante: " + orphans.map((it) => it.description).join(", ") });
   showMsg(results.map((r) => (r.ok ? "✅ " : "❌ ") + r.text).join("  "), results.every((r) => r.ok));
+}));
+
+// ===================== CREATOR: disposizione della comanda =====================
+const copy = (x) => JSON.parse(JSON.stringify(x));
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const blocks = () => config.blocks || presets.standard.blocks;
+const layouts = () => config.layouts || {};
+const allLayouts = () => [...Object.values(presets).map((p) => p.blocks), ...Object.values(layouts())];
+const isSavedLayout = () => allLayouts().some((b) => same(b, blocks()));
+const customValues = {};
+let openBlock = -1;
+
+const SIZE_NAMES = {
+  "1x1": "Normale", "1x2": "Alto", "2x1": "Largo", "2x2": "Grande", "2x3": "Grande alto",
+  "3x3": "Molto grande", "4x4": "Enorme",
+};
+const ALIGN_NAMES = { left: "A sinistra", center: "Al centro", right: "A destra" };
+const FILL_NAMES = { none: "Sfondo bianco", invert: "Testo su nero", band: "Fascia nera intera" };
+const DISH_PARTS = {
+  title: ["Titolo prima portata", "{portata}"], dish: ["Piatti", "{qta} {piatto}"], note: ["Varianti (- e +)", "{variante}"],
+  alert: ["Avvisi (!)", "{avviso}"], segue: ["SEGUE", "{portata}"],
+};
+const ADD_BLOCKS = [
+  ["Tavolo", "{tavolo}"], ["Stampante", "{stampante}"], ["N. comanda", "Comanda {numero}"], ["Coperti", "Coperti {coperti}"],
+  ["Cameriere", "Cam. {cameriere}"], ["Data", "{data}"], ["Ora", "{ora}"], ["Note", "NOTE: {note}"], ["Pezzi", "Pezzi: {pezzi}"],
+  ["Uscita n.", "[USCITA {uscita} DI {uscite}]"], ["Segue / fine", "{segue}"], ["Testo libero", "TESTO"], ["Campo mio", "Zona: {zona}"],
+  ["Linea", { kind: "sep", text: "-" }], ["Riga vuota", { kind: "blank" }], ["QR", { kind: "qr", text: "{tavolo}", align: "center" }],
+];
+const BUILT_IN = ["stampante", "tavolo", "numero", "coperti", "cameriere", "note", "data", "ora", "uscita", "uscite", "segue", "pezzi", "portata", "qta", "piatto", "variante", "avviso"];
+
+function customNames() {
+  const texts = blocks().flatMap((b) => (b.kind === "dishes" ? Object.keys(DISH_PARTS).map((k) => (b[k] || {}).text) : [b.text]));
+  const names = texts.flatMap((x) => [...String(x || "").matchAll(/\{([^{}]+)\}/g)].map((m) => m[1].trim().toLowerCase()));
+  return [...new Set(names)].filter((n) => n && !BUILT_IN.includes(n));
+}
+
+/** Un campo di inserimento per ogni {nome} inventato, in Comande e nel Creator. */
+function renderCustom() {
+  const names = customNames();
+  $("customCard").classList.toggle("hidden", !names.length);
+  document.querySelectorAll(".custom").forEach((box) => {
+    box.innerHTML = "";
+    names.forEach((n) => {
+      const label = document.createElement("label");
+      label.textContent = n[0].toUpperCase() + n.slice(1);
+      const input = document.createElement("input");
+      input.value = customValues[n] || "";
+      input.dataset.custom = n;
+      input.placeholder = "vuoto: non si stampa";
+      input.addEventListener("input", () => {
+        customValues[n] = input.value;
+        document.querySelectorAll("[data-custom]").forEach((o) => { if (o !== input && o.dataset.custom === n) o.value = input.value; });
+        composerChanged();
+      });
+      box.append(label, input);
+    });
+  });
+}
+
+let saveTimer;
+function blocksChanged() {
+  composerChanged();
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => window.cassa.setConfig(config).catch((err) => layShow("❌ " + errMsg(err), false)), 400);
+}
+function setBlocks(list) {
+  config.blocks = list;
+  openBlock = -1;
+  renderBlocks();
+  renderCustom();
+  blocksChanged();
+}
+/** Prima modifica: si lavora su una copia, mai sulle disposizioni di fabbrica. */
+function editable() {
+  if (!config.blocks) config.blocks = copy(presets.standard.blocks);
+  return config.blocks;
+}
+
+function option(names, value, onPick) {
+  const sel = document.createElement("select");
+  if (!names[value]) names = { ...names, [value]: value };
+  Object.entries(names).forEach(([v, n]) => sel.add(new Option(n, v)));
+  sel.value = value;
+  sel.addEventListener("change", () => onPick(sel.value));
+  return sel;
+}
+function toggleButton(name, on, onPick) {
+  const b = document.createElement("button");
+  b.className = "sec" + (on ? " on" : "");
+  b.textContent = name;
+  b.addEventListener("click", () => onPick(b.classList.toggle("on")));
+  return b;
+}
+
+/** Testo e stile di un blocco (o di una parte del blocco Piatti). */
+function styleEditor(get, { text = true, full = true, extra } = {}) {
+  const box = document.createElement("div");
+  const put = (k, v) => { get()[k] = v; blocksChanged(); };
+  const now = get();
+  if (text) {
+    const input = document.createElement("input");
+    input.value = now.text || "";
+    input.spellcheck = false;
+    input.dataset.role = "text";
+    input.addEventListener("input", () => { put("text", input.value); renderCustom(); });
+    box.appendChild(input);
+  }
+  const row = document.createElement("div");
+  row.className = "styles";
+  if (full) row.append(option(SIZE_NAMES, now.size || "1x1", (v) => put("size", v)));
+  row.append(option(ALIGN_NAMES, now.align || "left", (v) => put("align", v)));
+  if (full) row.append(
+    option(FILL_NAMES, now.fill || "none", (v) => put("fill", v)),
+    toggleButton("Grassetto", now.bold, (v) => put("bold", v)),
+    toggleButton("Sottolineato", now.underline, (v) => put("underline", v)));
+  if (extra) row.append(toggleButton(extra[1], now[extra[0]], (v) => put(extra[0], v)));
+  box.appendChild(row);
+  return box;
+}
+
+function blockName(b) {
+  if (b.kind === "dishes") return "🍽️ Piatti e portate";
+  if (b.kind === "sep") return `Linea ${(b.text || "-")[0].repeat(8)}`;
+  if (b.kind === "blank") return "Riga vuota";
+  if (b.kind === "qr") return "QR: " + (b.text || "");
+  return b.text || "(vuoto)";
+}
+
+function renderBlocks() {
+  $("blocks").innerHTML = "";
+  blocks().forEach((b, i) => {
+    const box = document.createElement("div");
+    box.className = "block" + (i === openBlock ? " on" : "");
+    const top = document.createElement("div");
+    top.className = "top";
+    const name = document.createElement("div");
+    name.className = "name";
+    name.textContent = blockName(b);
+    name.addEventListener("click", () => { openBlock = openBlock === i ? -1 : i; renderBlocks(); });
+    top.appendChild(name);
+    const button = (label, title, enabled, act) => {
+      const el = document.createElement("button");
+      el.className = label === "✕" ? "danger" : "sec";
+      el.textContent = label;
+      el.title = title;
+      el.setAttribute("aria-label", title);
+      el.disabled = !enabled;
+      el.addEventListener("click", () => { act(editable()); renderBlocks(); renderCustom(); blocksChanged(); });
+      top.appendChild(el);
+    };
+    const move = (to) => (list) => {
+      list.splice(to, 0, list.splice(i, 1)[0]);
+      if (openBlock === i) openBlock = to; else if (openBlock === to) openBlock = i;
+    };
+    button("↑", "Sposta su", i > 0, move(i - 1));
+    button("↓", "Sposta giù", i < blocks().length - 1, move(i + 1));
+    button("✕", "Togli", b.kind !== "dishes", (list) => {
+      list.splice(i, 1);
+      if (openBlock === i) openBlock = -1; else if (openBlock > i) openBlock--;
+    });
+    box.appendChild(top);
+
+    if (i === openBlock) {
+      const get = () => editable()[i];
+      if (b.kind === "dishes") Object.entries(DISH_PARTS).forEach(([k, [title, text]]) => {
+        const part = document.createElement("div");
+        part.className = "part";
+        part.dataset.part = k;
+        const label = document.createElement("label");
+        label.textContent = title;
+        part.append(label, styleEditor(() => (get()[k] = get()[k] || { text }), { extra: k === "segue" ? ["space", "Stacca con spazio"] : undefined }));
+        box.appendChild(part);
+      });
+      else if (b.kind === "sep") {
+        const row = document.createElement("div");
+        row.className = "styles";
+        row.append(option({ "-": "Tratteggio -----", "=": "Doppia =====", "_": "Continua _____", "*": "Asterischi *****", ".": "Puntini ....." }, b.text || "-", (v) => { get().text = v; renderBlocks(); blocksChanged(); }));
+        box.appendChild(row);
+      } else if (b.kind !== "blank") {
+        const ed = styleEditor(get, { full: b.kind === "text" });
+        ed.querySelector("[data-role=text]").addEventListener("input", () => { name.textContent = blockName(get()); });
+        box.appendChild(ed);
+      }
+    }
+    $("blocks").appendChild(box);
+  });
+}
+
+ADD_BLOCKS.forEach(([name, b]) => {
+  const el = document.createElement("button");
+  el.className = "sec";
+  el.textContent = name;
+  el.addEventListener("click", () => {
+    const list = editable();
+    // Sotto il campo aperto, altrimenti in fondo.
+    openBlock = openBlock >= 0 ? openBlock + 1 : list.length;
+    list.splice(openBlock, 0, typeof b === "string" ? { kind: "text", text: b, size: "1x1" } : { ...b });
+    renderBlocks();
+    renderCustom();
+    blocksChanged();
+    $("blocks").children[openBlock].scrollIntoView({ block: "nearest" });
+  });
+  $("blockAdd").appendChild(el);
+});
+
+function layShow(text, ok) {
+  $("layMsg").textContent = text;
+  $("layMsg").className = "msg " + (ok ? "ok" : "err");
+}
+function creShow(text, ok) {
+  $("creMsg").textContent = text;
+  $("creMsg").className = "msg " + (ok ? "ok" : "err");
+}
+
+function renderLayouts() {
+  const sel = $("layKind");
+  sel.innerHTML = "";
+  sel.add(new Option("Attuale", ""));
+  Object.entries(presets).forEach(([k, p]) => { sel.add(new Option(p.name, "preset:" + k)); });
+  Object.keys(layouts()).forEach((n) => sel.add(new Option("★ " + n, "mine:" + n)));
+  const mine = Object.keys(layouts()).find((n) => same(layouts()[n], blocks()));
+  const preset = Object.keys(presets).find((k) => same(presets[k].blocks, blocks()));
+  sel.value = mine !== undefined ? "mine:" + mine : preset ? "preset:" + preset : "";
+}
+$("layKind").addEventListener("change", () => {
+  const v = $("layKind").value;
+  if (!v) return;
+  if (!isSavedLayout() && !confirm("La disposizione attuale non è salvata. Sostituirla?")) return renderLayouts();
+  const name = v.slice(v.indexOf(":") + 1);
+  $("layName").value = v.startsWith("mine:") ? name : "";
+  setBlocks(copy(v.startsWith("mine:") ? layouts()[name] : presets[name].blocks));
+});
+
+async function saveLayouts(list) {
+  clearTimeout(saveTimer);
+  config.layouts = list;
+  await window.cassa.setConfig(config);
+  renderLayouts();
+}
+$("laySave").addEventListener("click", () => escRun($("laySave"), layShow, async () => {
+  const name = $("layName").value.trim();
+  if (!name) throw new Error("Scrivi il nome della disposizione");
+  if (layouts()[name] && !same(layouts()[name], blocks()) && !confirm(`Sostituire la disposizione «${name}»?`)) return;
+  await saveLayouts({ ...layouts(), [name]: copy(blocks()) });
+  layShow("✅ Disposizione salvata.", true);
+}));
+$("layDel").addEventListener("click", () => escRun($("layDel"), layShow, async () => {
+  const v = $("layKind").value;
+  if (!v.startsWith("mine:")) throw new Error("Scegli una disposizione con la ★");
+  if (!confirm(`Eliminare la disposizione «${v.slice(5)}»?`)) return;
+  const rest = { ...layouts() };
+  delete rest[v.slice(5)];
+  await saveLayouts(rest);
+  layShow("✅ Disposizione eliminata. Quella a schermo resta.", true);
+}));
+
+const crePrinter = () => printers()[+$("crePrn").value] || DEFAULT_PRINTERS[0];
+const creatorOrder = (proto) => window.cassa.kitchenOrder(crePrinter(), { ...orderFor(), text: $("ordText").value }, proto);
+let creatorRun = 0;
+async function renderCreatorPreview() {
+  if ($("view-creator").classList.contains("hidden")) return;
+  const run = ++creatorRun;
+  let rows;
+  try {
+    rows = await window.cassa.kitchenPreview(await creatorOrder("escpos"));
+  } catch (err) {
+    rows = [{ align: 0, note: "⚠️ " + errMsg(err) }];
+  }
+  if (run !== creatorRun) return; // superata da una modifica più recente
+  drawPaper($("crePaper"), rows, crePrinter());
+  renderLayouts();
+}
+$("crePrn").addEventListener("change", renderCreatorPreview);
+$("ordCreator").addEventListener("click", () => document.querySelector("[data-view=creator]").click());
+
+$("crePrint").addEventListener("click", () => escRun($("crePrint"), creShow, async () => {
+  if (!printers()[+$("crePrn").value]) throw new Error("Aggiungi una stampante in Comande");
+  creShow("Invio…", true);
+  const r = await window.cassa.kitchenSend(crePrinter(), await creatorOrder($("creProto").value));
+  creShow((r.success && r.confirmed ? "✅ " : r.success ? "⚠️ " : "❌ ") + r.message, r.success);
 }));

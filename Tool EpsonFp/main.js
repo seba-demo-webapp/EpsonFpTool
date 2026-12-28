@@ -81,5 +81,5 @@ ipcMain.handle("cfg:send", async (_e, xml) => {
 });
 
 // ---- Stampanti comande (ESC/POS su TCP 9100, ePOS-Print XML su HTTP) ----
-for (const name of ["send", "status", "order", "example", "preview"])
+for (const name of ["send", "status", "order", "example", "preview", "layouts"])
   ipcMain.handle("kitchen:" + name, (_e, args) => kitchen[name](...args));

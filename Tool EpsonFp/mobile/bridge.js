@@ -62,6 +62,7 @@ window.cassa = {
   kitchenSend: kitchen.send,
   kitchenPreview: kitchen.preview,
   kitchenStatus: kitchen.status,
+  kitchenLayouts: kitchen.layouts,
   kitchenOrder: kitchen.order,
   kitchenExample: kitchen.example,
 };

@@ -58,13 +58,16 @@ const size = (w, h) => cmd([0x1d, 0x21, ((w - 1) << 4) | (h - 1)], `GS !  larghe
 /** Comanda: emette solo i cambi di stile rispetto alla riga precedente. */
 function buildOrder(printer, order) {
   const out = [...INIT];
-  let last = { align: 0, bold: false, invert: false, w: 1, h: 1 };
+  const toggle = (name, code, on, label) => cmd([...code, on ? 1 : 0], `${name} ${on ? 1 : 0}  ${label} ${on ? "sì" : "no"}`);
+  let last = { align: 0, bold: false, underline: false, invert: false, w: 1, h: 1 };
   for (const r of layoutOrder(printer, order)) {
     if (r.cut) { out.push(CUT); continue; }
     if (r.align !== last.align) out.push(align(r.align));
+    if (r.qr) { out.push(...qrCode(r.qr), "0A"); last = { ...last, align: r.align }; continue; }
     if (r.w !== last.w || r.h !== last.h) out.push(size(r.w, r.h));
     if (r.bold !== last.bold) out.push(bold(r.bold));
-    if (r.invert !== last.invert) out.push(cmd([0x1d, 0x42, r.invert ? 1 : 0], `GS B ${r.invert ? 1 : 0}  negativo ${r.invert ? "sì" : "no"}`));
+    if (r.underline !== last.underline) out.push(toggle("ESC -", [0x1b, 0x2d], r.underline, "sottolineato"));
+    if (r.invert !== last.invert) out.push(toggle("GS B", [0x1d, 0x42], r.invert, "negativo"));
     out.push(str(r.text));
     last = r;
   }
